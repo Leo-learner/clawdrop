@@ -72,7 +72,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) {
+  :root[data-theme="system"] {
+    color-scheme: dark;
     --bg: #05070E;
     --ink: #F8FAFC;
     --ink-2: #CBD5E1;
@@ -406,15 +407,15 @@ button { cursor: pointer; }
 .brand-title { font-size: 16px; font-weight: 600; letter-spacing: -0.025em; }
 .dock-tools { display: flex; align-items: center; gap: 2px; }
 
-/* Theme icons */
-.icon-sun { display: none; }
-.icon-moon { display: block; }
-:root[data-theme="dark"] .icon-sun { display: block; }
-:root[data-theme="dark"] .icon-moon { display: none; }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .icon-sun { display: block; }
-  :root:not([data-theme="light"]) .icon-moon { display: none; }
-}
+/* Theme icons (Light default / Dark / Follow System) */
+.icon-sun { display: block; }
+.icon-moon, .icon-system { display: none; }
+:root[data-theme="dark"] .icon-sun,
+:root[data-theme="dark"] .icon-system { display: none; }
+:root[data-theme="dark"] .icon-moon { display: block; }
+:root[data-theme="system"] .icon-sun,
+:root[data-theme="system"] .icon-moon { display: none; }
+:root[data-theme="system"] .icon-system { display: block; }
 
 /* Sculptural Circular Drop Chamber */
 .drop-chamber {
@@ -897,7 +898,7 @@ button { cursor: pointer; }
 
 .file-card:hover .file-card-cover img { transform: scale(1.05); }
 
-/* Floating Liquid Action Pill on Card Hover */
+/* Floating Secondary Action Pill on Card Corner */
 .card-float-actions {
   position: absolute;
   top: 10px;
@@ -913,23 +914,68 @@ button { cursor: pointer; }
   backdrop-filter: blur(14px) saturate(180%);
   -webkit-backdrop-filter: blur(14px) saturate(180%);
   box-shadow: 0 4px 14px rgba(15, 23, 42, 0.12);
-  opacity: 0;
-  transform: translateY(-3px);
+  opacity: 0.78;
   transition: opacity 200ms var(--ease), transform 240ms var(--spring);
 }
 
 .file-card:hover .card-float-actions,
 .file-card:focus-within .card-float-actions {
   opacity: 1;
-  transform: translateY(0);
 }
 
 .file-card-body {
-  padding: 13px 15px 14px;
+  padding: 13px 14px 13px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 8px;
 }
+
+.file-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.file-card-foot .file-submeta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Prominent Always-Visible Download Pill */
+.dl-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 11px 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  flex-shrink: 0;
+  transition: background-color 160ms var(--ease), color 160ms var(--ease), transform 140ms var(--spring), box-shadow 180ms var(--ease);
+}
+
+.dl-pill svg {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.dl-pill:hover:not(:disabled) {
+  background: var(--accent);
+  color: var(--accent-ink);
+  box-shadow: 0 4px 12px -2px var(--accent-glow);
+}
+
+.dl-pill:active:not(:disabled) { transform: scale(0.95); }
+.dl-pill:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .file-name-btn {
   display: inline-flex;
@@ -1053,12 +1099,8 @@ button { cursor: pointer; }
 .file-actions {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  opacity: 0.7;
-  transition: opacity 160ms var(--ease);
+  gap: 4px;
 }
-
-.file-row:hover .file-actions { opacity: 1; }
 
 /* Empty State */
 .empty-state {
@@ -1572,5 +1614,7 @@ kbd {
   .modal-head { flex-wrap: wrap; }
   .share-result { flex-direction: column; align-items: stretch; }
   .share-result .qr-frame { align-self: center; }
-  .batch-island { width: calc(100% - 24px); justify-content: space-between; }
+  .batch-island { width: calc(100% - 24px); justify-content: space-between; flex-wrap: wrap; border-radius: 22px; padding: 10px 14px; }
+  .batch-island .cmd-sep { display: none; }
+  .batch-actions { flex-wrap: wrap; }
 }

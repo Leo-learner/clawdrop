@@ -12,6 +12,7 @@ const express = require('express');
 const mime = require('mime-types');
 const multer = require('multer');
 const { BandwidthScheduler } = require('./lib/bandwidth-scheduler');
+const { createZipStream } = require('./lib/zip-stream');
 
 dotenv.config({ path: path.join(__dirname, '.env') });
 
@@ -518,6 +519,27 @@ function pruneDownloadTickets() {
   }
 }
 
+const batchDownloadTickets = new Map();
+function pruneBatchDownloadTickets() {
+  const now = Date.now();
+  for (const [token, ticket] of batchDownloadTickets) {
+    if (ticket.expiresAt <= now) batchDownloadTickets.delete(token);
+  }
+}
+
+function redeemBatchDownloadTicket(req) {
+  const cookies = (req.get('cookie') || '').split(';');
+  for (const cookie of cookies) {
+    const [name, token] = cookie.trim().split('=', 2);
+    if (name !== 'clawdrop_batch_download' || !/^[A-Za-z0-9_-]{43}$/.test(token || '')) continue;
+    const ticket = batchDownloadTickets.get(token);
+    if (!ticket || ticket.expiresAt <= Date.now()) continue;
+    batchDownloadTickets.delete(token);
+    return ticket;
+  }
+  return null;
+}
+
 function redeemDownloadTicket(req) {
   const cookies = (req.get('cookie') || '').split(';');
   for (const cookie of cookies) {
@@ -1014,6 +1036,112 @@ app.post('/api/files/batch-delete', requireAdmin, async (req, res) => {
     }
   }
   return res.json({ ok: true, deleted, failed });
+});
+
+app.post('/api/files/batch-download-ticket', requireAdmin, async (req, res) => {
+  const ids = req.body?.ids;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 100
+      || !ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 64)) {
+    return res.status(400).json({ ok: false, error: 'ids must be a non-empty array of up to 100 file IDs' });
+  }
+  const uniqueIds = [...new Set(ids)];
+  const files = [];
+  let totalBytes = 0;
+  for (const id of uniqueIds) {
+    const file = getActiveFile.get(id);
+    const filePath = file && safeStoredPath(file.storedName);
+    if (!file || !filePath || !(await fileExists(filePath))) continue;
+    files.push({ id: file.id, name: file.originalName, filePath, uploadedAt: file.uploadedAt });
+    totalBytes += file.size || 0;
+  }
+  if (files.length === 0) {
+    return res.status(404).json({ ok: false, error: 'No downloadable files found' });
+  }
+
+  pruneBatchDownloadTickets();
+  if (batchDownloadTickets.size >= MAX_DOWNLOAD_TICKETS) {
+    return res.status(429).json({ ok: false, error: 'Too many pending downloads' });
+  }
+
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+  const fileName = `clawdrop-${files.length}-files-${stamp}.zip`;
+  const token = crypto.randomBytes(32).toString('base64url');
+  const url = '/api/files/batch-download';
+  batchDownloadTickets.set(token, {
+    files,
+    fileName,
+    expiresAt: Date.now() + DOWNLOAD_TICKET_LIFETIME_MS
+  });
+
+  const localHost = ['localhost', '127.0.0.1', '::1'].includes(req.hostname);
+  res.cookie('clawdrop_batch_download', token, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: PUBLIC_BASE_URL.startsWith('https://') || !localHost,
+    path: url,
+    maxAge: DOWNLOAD_TICKET_LIFETIME_MS
+  });
+  return res.set('Cache-Control', 'no-store').json({
+    ok: true,
+    url,
+    fileName,
+    fileCount: files.length,
+    totalBytes
+  });
+});
+
+app.get('/api/files/batch-download', async (req, res, next) => {
+  const ticket = redeemBatchDownloadTicket(req);
+  if (!ticket) {
+    return res.status(401).json({ ok: false, error: 'Unauthorized' });
+  }
+  const release = reserveDownload();
+  if (!release) {
+    return res.status(429).json({ ok: false, error: 'Too many active downloads' });
+  }
+
+  const entries = [];
+  for (const item of ticket.files) {
+    if (await fileExists(item.filePath)) {
+      entries.push({
+        id: item.id,
+        name: item.name,
+        filePath: item.filePath,
+        mtime: new Date(item.uploadedAt)
+      });
+    }
+  }
+  if (entries.length === 0) {
+    release();
+    return res.status(404).json({ ok: false, error: 'No downloadable files found' });
+  }
+
+  res.set({
+    'Cache-Control': 'private, no-store',
+    'Content-Disposition': contentDisposition(ticket.fileName),
+    'Content-Type': 'application/zip',
+    'X-ClawDrop-Rate-Limit-KB': formatRateLimitKb(GLOBAL_RATE_LIMIT_KB),
+    'X-Content-Type-Options': 'nosniff'
+  });
+  res.flushHeaders();
+
+  const zipStream = createZipStream(entries);
+  const throttle = bandwidthScheduler.createStream({ priority: 'owner' });
+  try {
+    await pipeline(zipStream, throttle, res);
+    for (const entry of entries) {
+      incrementDownloadCount.run(entry.id);
+    }
+  } catch (error) {
+    if (error.code !== 'ERR_STREAM_PREMATURE_CLOSE' && error.code !== 'ECONNRESET') {
+      if (!res.headersSent) return next(error);
+    }
+  } finally {
+    release();
+  }
+  return undefined;
 });
 
 app.get('/api/files/:id', requireAdmin, (req, res) => {

@@ -4,7 +4,7 @@ import { createQrSvg } from '/vendor/qr.js';
 const TOKEN_KEY = 'clawdrop.ADMIN_TOKEN';
 const VIEW_KEY = 'clawdrop.VIEW_MODE_V2';
 const SORT_KEY = 'clawdrop.SORT_MODE';
-const THEME_KEY = 'clawdrop.THEME';
+const THEME_KEY = 'clawdrop.THEME_V2';
 const NATIVE_DOWNLOAD_THRESHOLD_BYTES = 16 * 1024 * 1024;
 const SORT_LABELS = {
   newest: '最新',
@@ -33,6 +33,9 @@ const storageTrigger = document.querySelector('#storage-trigger');
 const storageText = document.querySelector('#storage-text');
 const storageFill = document.querySelector('#storage-fill');
 const themeToggleBtn = document.querySelector('#theme-toggle');
+const themeMenu = document.querySelector('#theme-menu');
+const themeMenuItems = [...themeMenu.querySelectorAll('[data-theme-choice]')];
+const themeColorMeta = document.querySelector('#theme-color-meta');
 
 // Dropzone, paste & transfers
 const uploadForm = document.querySelector('#upload-form');
@@ -75,6 +78,7 @@ const fileList = document.querySelector('#file-list');
 // Batch & overflow menu
 const batchBar = document.querySelector('#batch-bar');
 const batchCount = document.querySelector('#batch-count');
+const batchDownloadBtn = document.querySelector('#batch-download');
 const batchSelectAllBtn = document.querySelector('#batch-select-all');
 const batchDeleteBtn = document.querySelector('#batch-delete');
 const batchCancelBtn = document.querySelector('#batch-cancel');
@@ -217,6 +221,7 @@ function closeOpenDialogs() {
   }
   hideRowMenu();
   hideSortMenu();
+  hideThemeMenu();
 }
 
 function showBoot() {
@@ -523,6 +528,21 @@ function makeIconButton(iconHtml, label, onClick) {
   return btn;
 }
 
+function makeDownloadPill(file) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'dl-pill';
+  btn.disabled = file.id === activeDownloadFileId;
+  btn.setAttribute('aria-label', `下载 ${file.originalName}`);
+  btn.title = `下载 ${file.originalName}`;
+  btn.innerHTML = `${ICONS.download}<span>下载</span>`;
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    downloadFile(file);
+  });
+  return btn;
+}
+
 function renderFiles() {
   const files = getVisibleFiles();
   fileList.dataset.view = viewMode;
@@ -551,17 +571,12 @@ function renderFiles() {
   for (const file of files) {
     const staggerIdx = Math.min(idx++, 12);
     const isSelected = selectedIds.has(file.id);
-    const dlBtn = makeIconButton(ICONS.download, `下载 ${file.originalName}`, () => downloadFile(file));
-    dlBtn.disabled = file.id === activeDownloadFileId;
+    const dlPill = makeDownloadPill(file);
     const shareBtn = makeIconButton(ICONS.share, `一键分享 ${file.originalName}`, () => quickShareFile(file));
     const moreBtn = makeIconButton(ICONS.more, `更多操作 ${file.originalName}`, (e) => {
       e.stopPropagation();
       openRowMenu(file, moreBtn);
     });
-
-    const actions = document.createElement('div');
-    actions.className = viewMode === 'grid' ? 'card-float-actions' : 'file-actions';
-    actions.append(dlBtn, shareBtn, moreBtn);
 
     const nameBtn = document.createElement('button');
     nameBtn.type = 'button';
@@ -592,6 +607,10 @@ function renderFiles() {
       card.style.setProperty('--i', String(staggerIdx));
       checkbox.className = 'file-card-check';
 
+      const floatActions = document.createElement('div');
+      floatActions.className = 'card-float-actions';
+      floatActions.append(shareBtn, moreBtn);
+
       const cover = document.createElement('div');
       cover.className = 'file-card-cover';
       cover.addEventListener('click', () => previewFile(file));
@@ -600,12 +619,15 @@ function renderFiles() {
       const body = document.createElement('div');
       body.className = 'file-card-body';
 
+      const foot = document.createElement('div');
+      foot.className = 'file-card-foot';
       const meta = document.createElement('div');
       meta.className = 'file-submeta mono';
       meta.textContent = `${formatBytes(file.size)} · ${formatRelativeDate(file.uploadedAt)}`;
+      foot.append(meta, dlPill);
 
-      body.append(nameBtn, meta);
-      card.append(checkbox, actions, cover, body);
+      body.append(nameBtn, foot);
+      card.append(checkbox, floatActions, cover, body);
       fragment.append(card);
     } else {
       const row = document.createElement('article');
@@ -634,6 +656,10 @@ function renderFiles() {
       const sizeCol = document.createElement('div');
       sizeCol.className = 'file-size-col mono';
       sizeCol.textContent = formatBytes(file.size);
+
+      const actions = document.createElement('div');
+      actions.className = 'file-actions';
+      actions.append(dlPill, shareBtn, moreBtn);
 
       row.append(checkbox, thumb, info, sizeCol, actions);
       fragment.append(row);
@@ -1309,6 +1335,40 @@ async function deleteFile(file) {
   }
 }
 
+async function batchDownloadSelected() {
+  const ids = [...selectedIds];
+  if (!ids.length) return;
+  if (ids.length === 1) {
+    const single = currentFiles.find((f) => f.id === ids[0]);
+    if (single) {
+      selectedIds.clear();
+      renderFiles();
+      await downloadFile(single);
+    }
+    return;
+  }
+
+  batchDownloadBtn.disabled = true;
+  try {
+    const res = await api('/api/files/batch-download-ticket', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids })
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error || '批量下载失败');
+    triggerLinkDownload(body.url, body.fileName);
+    selectedIds.clear();
+    renderFiles();
+    showToast(`正在打包下载 ${body.fileCount} 个文件`);
+    setTimeout(() => loadFiles({ silent: true }), 1800);
+  } catch (err) {
+    if (err.message !== 'Unauthorized') showToast(err.message);
+  } finally {
+    batchDownloadBtn.disabled = false;
+  }
+}
+
 async function batchDeleteSelected() {
   const ids = [...selectedIds];
   if (!ids.length) return;
@@ -1485,19 +1545,64 @@ function applySortMode(mode) {
   renderFiles();
 }
 
-function initTheme() {
-  const saved = localStorage.getItem(THEME_KEY);
-  if (saved === 'light' || saved === 'dark') {
-    document.documentElement.dataset.theme = saved;
-  }
+function updateThemeColorMeta(mode) {
+  if (!themeColorMeta) return;
+  const dark = mode === 'dark'
+    || (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  themeColorMeta.setAttribute('content', dark ? '#05070E' : '#F6F8FC');
 }
 
-themeToggleBtn.addEventListener('click', () => {
-  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-  const current = document.documentElement.dataset.theme || (prefersDark ? 'dark' : 'light');
-  const next = current === 'dark' ? 'light' : 'dark';
-  document.documentElement.dataset.theme = next;
-  localStorage.setItem(THEME_KEY, next);
+function applyThemeMode(mode, persist = true) {
+  const valid = ['light', 'dark', 'system'].includes(mode) ? mode : 'light';
+  document.documentElement.dataset.theme = valid;
+  if (persist) localStorage.setItem(THEME_KEY, valid);
+  for (const item of themeMenuItems) {
+    item.classList.toggle('active', item.dataset.themeChoice === valid);
+  }
+  const labels = { light: '当前：亮色', dark: '当前：深色', system: '当前：跟随系统' };
+  themeToggleBtn.title = `${labels[valid]}（点击切换）`;
+  updateThemeColorMeta(valid);
+}
+
+function initTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  applyThemeMode(['light', 'dark', 'system'].includes(saved) ? saved : 'light', false);
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (document.documentElement.dataset.theme === 'system') updateThemeColorMeta('system');
+  });
+}
+
+function hideThemeMenu() {
+  themeMenu.hidden = true;
+  themeToggleBtn.setAttribute('aria-expanded', 'false');
+}
+
+function openThemeMenu() {
+  if (!themeMenu.hidden) {
+    hideThemeMenu();
+    return;
+  }
+  hideRowMenu();
+  hideSortMenu();
+  themeMenu.hidden = false;
+  themeToggleBtn.setAttribute('aria-expanded', 'true');
+  const rect = themeToggleBtn.getBoundingClientRect();
+  const menuW = themeMenu.offsetWidth || 164;
+  const left = Math.max(10, Math.min(window.innerWidth - menuW - 10, rect.right - menuW));
+  themeMenu.style.left = `${left}px`;
+  themeMenu.style.top = `${rect.bottom + 8}px`;
+}
+
+themeToggleBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openThemeMenu();
+});
+
+themeMenu.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-theme-choice]');
+  if (!btn) return;
+  hideThemeMenu();
+  applyThemeMode(btn.dataset.themeChoice, true);
 });
 
 // Cursor-tracking specular light on the hero dropzone
@@ -1546,6 +1651,7 @@ viewListBtn.addEventListener('click', () => setViewMode('list', true));
 viewGridBtn.addEventListener('click', () => setViewMode('grid', true));
 
 // Batch bar
+batchDownloadBtn.addEventListener('click', batchDownloadSelected);
 batchSelectAllBtn.addEventListener('click', () => {
   const visible = getVisibleFiles();
   const allSelected = visible.length > 0 && visible.every((f) => selectedIds.has(f.id));
@@ -1576,10 +1682,12 @@ rowMenu.addEventListener('click', (e) => {
 document.addEventListener('click', (e) => {
   if (!rowMenu.hidden && !rowMenu.contains(e.target)) hideRowMenu();
   if (!sortMenu.hidden && !sortMenu.contains(e.target) && !sortTrigger.contains(e.target)) hideSortMenu();
+  if (!themeMenu.hidden && !themeMenu.contains(e.target) && !themeToggleBtn.contains(e.target)) hideThemeMenu();
 });
 window.addEventListener('scroll', () => {
   hideRowMenu();
   hideSortMenu();
+  hideThemeMenu();
 }, true);
 
 // Preview modal buttons

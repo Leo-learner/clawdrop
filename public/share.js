@@ -1,3 +1,6 @@
+const savedTheme = localStorage.getItem('clawdrop.THEME_V2');
+document.documentElement.dataset.theme = ['light', 'dark', 'system'].includes(savedTheme) ? savedTheme : 'light';
+
 const copyBtn = document.querySelector('[data-copy-target]');
 if (copyBtn) {
   copyBtn.addEventListener('click', async () => {

@@ -215,4 +215,58 @@ describe('ClawDrop UX upgrade APIs', { concurrency: false }, () => {
     const remaining = await (await fetch(`${baseUrl}/api/files`, { headers: bearer(ADMIN_TOKEN) })).json();
     assert.equal(remaining.files.length, 1); // only renamed-notes.md from previous test
   });
+
+  test('batch-download-ticket streams a valid UTF-8 ZIP with deduplicated names and one-use cookie', async () => {
+    const a = (await (await upload('报告.txt', '中文内容A')).json()).file;
+    const b = (await (await upload('报告.txt', '中文内容B')).json()).file;
+
+    const ticketRes = await fetch(`${baseUrl}/api/files/batch-download-ticket`, {
+      method: 'POST',
+      headers: { ...bearer(ADMIN_TOKEN), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ids: [a.id, b.id] })
+    });
+    assert.equal(ticketRes.status, 200);
+    const ticketBody = await ticketRes.json();
+    assert.equal(ticketBody.ok, true);
+    assert.equal(ticketBody.fileCount, 2);
+    assert.match(ticketBody.fileName, /^clawdrop-2-files-.*\.zip$/);
+    const cookie = (ticketRes.headers.get('set-cookie') || '').split(';')[0];
+    assert.match(cookie, /^clawdrop_batch_download=/);
+
+    // Download the ZIP using the one-use cookie
+    const zipRes = await fetch(`${baseUrl}${ticketBody.url}`, { headers: { Cookie: cookie } });
+    assert.equal(zipRes.status, 200);
+    assert.equal(zipRes.headers.get('content-type'), 'application/zip');
+    const zipBuf = Buffer.from(await zipRes.arrayBuffer());
+    // Local file header signature PK\x03\x04 and EOCD signature PK\x05\x06
+    assert.equal(zipBuf.readUInt32LE(0), 0x04034b50);
+    assert.ok(zipBuf.includes(Buffer.from('报告.txt', 'utf8')));
+    assert.ok(zipBuf.includes(Buffer.from('报告 (2).txt', 'utf8')));
+    assert.ok(zipBuf.includes(Buffer.from('中文内容A', 'utf8')));
+    assert.ok(zipBuf.includes(Buffer.from('中文内容B', 'utf8')));
+    assert.equal(zipBuf.readUInt32LE(zipBuf.length - 22), 0x06054b50);
+
+    // Validate archive integrity with system python3 zipfile if available
+    const tmpZip = path.join(root, 'batch.zip');
+    await fs.writeFile(tmpZip, zipBuf);
+    const { execFileSync } = require('node:child_process');
+    const unpacked = execFileSync('python3', [
+      '-c',
+      'import json, sys, zipfile; z = zipfile.ZipFile(sys.argv[1]); assert z.testzip() is None; print(json.dumps({n: z.read(n).decode() for n in z.namelist()}))',
+      tmpZip
+    ], { encoding: 'utf8' });
+    assert.deepEqual(JSON.parse(unpacked), {
+      '报告.txt': '中文内容A',
+      '报告 (2).txt': '中文内容B'
+    });
+
+    // Ticket is one-use
+    const replay = await fetch(`${baseUrl}${ticketBody.url}`, { headers: { Cookie: cookie } });
+    assert.equal(replay.status, 401);
+
+    // Download counts incremented
+    const list = (await (await fetch(`${baseUrl}/api/files`, { headers: bearer(ADMIN_TOKEN) })).json()).files;
+    assert.equal(list.find((f) => f.id === a.id).downloadCount, 1);
+    assert.equal(list.find((f) => f.id === b.id).downloadCount, 1);
+  });
 });

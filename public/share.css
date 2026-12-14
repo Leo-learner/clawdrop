@@ -34,7 +34,8 @@
 }
 
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root[data-theme="system"] {
+    color-scheme: dark;
     --bg: #05070E;
     --ink: #F8FAFC;
     --ink-2: #CBD5E1;
@@ -59,6 +60,29 @@
     --aurora-2: rgba(142, 76, 242, 0.16);
     --aurora-3: rgba(28, 198, 206, 0.14);
   }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #05070E;
+  --ink: #F8FAFC;
+  --ink-2: #CBD5E1;
+  --ink-3: #8696AE;
+  --accent: #2E95FF;
+  --accent-hi: #5CB0FF;
+  --accent-soft: rgba(46, 149, 255, 0.16);
+  --accent-glow: rgba(46, 149, 255, 0.34);
+  --accent-ink: #FFFFFF;
+  --lg-bg: linear-gradient(152deg, rgba(22, 28, 42, 0.80) 0%, rgba(15, 20, 32, 0.66) 52%, rgba(20, 26, 40, 0.74) 100%);
+  --lg-tint: rgba(255, 255, 255, 0.055);
+  --lg-hover: rgba(255, 255, 255, 0.095);
+  --lg-border: rgba(255, 255, 255, 0.14);
+  --lg-rim: inset 0 1px 0 rgba(255, 255, 255, 0.22), inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+  --lg-divider: rgba(255, 255, 255, 0.09);
+  --lg-shadow: 0 2px 8px rgba(0, 0, 0, 0.45), 0 18px 40px -12px rgba(0, 0, 0, 0.68);
+  --aurora-1: rgba(34, 128, 255, 0.22);
+  --aurora-2: rgba(142, 76, 242, 0.16);
+  --aurora-3: rgba(28, 198, 206, 0.14);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
