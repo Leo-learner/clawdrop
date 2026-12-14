@@ -697,15 +697,13 @@ async function sendSharePage(res, { statusCode, title, message, share = null, fi
       </div>
       <span class="share-badge">临时分享</span>
     </header>
-    <div class="share-bezel">
-      <article class="share-card">
-        <h1 class="share-title">${escapeHtml(title)}</h1>
-        ${active ? metaPills : `<p class="share-message">${escapeHtml(message)}</p>`}
-        ${previewBlock}
-        <div class="share-actions">${action}</div>
-        <p class="share-footnote">仅包含当前分享文件，不暴露其他文件与管理权限。</p>
-      </article>
-    </div>
+    <article class="share-card">
+      <h1 class="share-title">${escapeHtml(title)}</h1>
+      ${active ? metaPills : `<p class="share-message">${escapeHtml(message)}</p>`}
+      ${previewBlock}
+      <div class="share-actions">${action}</div>
+      <p class="share-footnote">仅包含当前分享文件，不暴露其他文件与管理权限。</p>
+    </article>
   </main>
   <script type="module" src="/share.js"></script>
 </body>

@@ -512,14 +512,7 @@ function renderFiles() {
       ? '换个关键词或切换筛选试试。'
       : '拖入文件、点击上方投放区，或按 ⌘V 粘贴截图即可开始。';
     empty.append(title, detail);
-    if (viewMode === 'list') {
-      const inner = document.createElement('div');
-      inner.className = 'file-list-inner';
-      inner.append(empty);
-      fileList.append(inner);
-    } else {
-      fileList.append(empty);
-    }
+    fileList.append(empty);
     updateBatchBar();
     return;
   }
@@ -565,13 +558,10 @@ function renderFiles() {
 
     if (viewMode === 'grid') {
       const card = document.createElement('article');
-      card.className = `file-card${isSelected ? ' selected' : ''}`;
+      card.className = `file-card liquid-glass${isSelected ? ' selected' : ''}`;
       card.dataset.fileId = file.id;
       card.style.setProperty('--i', String(staggerIdx));
       checkbox.className = 'file-card-check';
-
-      const inner = document.createElement('div');
-      inner.className = 'file-card-inner';
 
       const previewBox = document.createElement('div');
       previewBox.className = 'file-card-preview';
@@ -589,8 +579,7 @@ function renderFiles() {
       footer.append(meta, actions);
 
       body.append(nameBtn, footer);
-      inner.append(previewBox, body);
-      card.append(checkbox, inner);
+      card.append(checkbox, previewBox, body);
       fragment.append(card);
     } else {
       const row = document.createElement('article');
@@ -624,14 +613,7 @@ function renderFiles() {
       fragment.append(row);
     }
   }
-  if (viewMode === 'list') {
-    const inner = document.createElement('div');
-    inner.className = 'file-list-inner';
-    inner.append(fragment);
-    fileList.append(inner);
-  } else {
-    fileList.append(fragment);
-  }
+  fileList.append(fragment);
   updateBatchBar();
 }
 

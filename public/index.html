@@ -22,54 +22,52 @@
   <main class="shell">
     <!-- Minimalist initial boot state (never flashes ADMIN_TOKEN) -->
     <section id="boot-view" class="gate-view" aria-live="polite">
-      <div class="boot-pill glass-surface">
+      <div class="boot-pill liquid-glass">
         <span class="brand-jewel" aria-hidden="true"></span>
         <span class="boot-text">正在打开文件箱</span>
       </div>
     </section>
 
-    <!-- Gate view: Luminous Double-Bezel Glass Card -->
+    <!-- Gate view: Single-layer Liquid Glass Card -->
     <section id="login-view" class="gate-view" hidden aria-labelledby="login-title">
-      <div class="bezel-shell gate-shell">
-        <div class="bezel-core gate-card glass-surface">
-          <div class="brand">
-            <span class="brand-jewel" aria-hidden="true"></span>
-            <span class="brand-name">ClawDrop</span>
-          </div>
-          <h1 id="login-title">私有文件箱</h1>
-          <p id="login-copy" class="gate-copy">轻快传输小文件，跨设备随取随用。</p>
-
-          <div id="sso-gate" class="sso-gate" hidden>
-            <button id="sso-primary" class="btn btn-primary btn-island" type="button">
-              <span class="btn-label">使用 dkz12345 账号登录</span>
-              <span class="btn-orb" aria-hidden="true">
-                <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M4.5 11.5 11.5 4.5"/>
-                  <path d="M6 4.5h5.5V10"/>
-                </svg>
-              </span>
-            </button>
-            <button id="sso-secondary" class="btn btn-ghost btn-block" type="button" hidden>重试</button>
-          </div>
-
-          <form id="login-form" class="token-form" hidden>
-            <input class="visually-hidden" type="text" name="username" value="admin" autocomplete="username" tabindex="-1" aria-hidden="true" hidden>
-            <label class="field-label" for="admin-token">管理密钥 (ADMIN_TOKEN)</label>
-            <div class="token-row">
-              <input id="admin-token" name="token" type="password" autocomplete="current-password" required placeholder="输入管理密钥">
-              <button class="btn btn-primary" type="submit">进入</button>
-            </div>
-            <p class="field-hint">仅保存在当前浏览器本地。</p>
-            <p id="login-error" class="form-error" role="alert" hidden></p>
-          </form>
+      <div class="gate-card liquid-glass">
+        <div class="brand">
+          <span class="brand-jewel" aria-hidden="true"></span>
+          <span class="brand-name">ClawDrop</span>
         </div>
+        <h1 id="login-title">私有文件箱</h1>
+        <p id="login-copy" class="gate-copy">轻快传输小文件，跨设备随取随用。</p>
+
+        <div id="sso-gate" class="sso-gate" hidden>
+          <button id="sso-primary" class="btn btn-primary btn-island" type="button">
+            <span class="btn-label">使用 dkz12345 账号登录</span>
+            <span class="btn-orb" aria-hidden="true">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4.5 11.5 11.5 4.5"/>
+                <path d="M6 4.5h5.5V10"/>
+              </svg>
+            </span>
+          </button>
+          <button id="sso-secondary" class="btn btn-ghost btn-block" type="button" hidden>重试</button>
+        </div>
+
+        <form id="login-form" class="token-form" hidden>
+          <input class="visually-hidden" type="text" name="username" value="admin" autocomplete="username" tabindex="-1" aria-hidden="true" hidden>
+          <label class="field-label" for="admin-token">管理密钥 (ADMIN_TOKEN)</label>
+          <div class="token-row">
+            <input id="admin-token" name="token" type="password" autocomplete="current-password" required placeholder="输入管理密钥">
+            <button class="btn btn-primary" type="submit">进入</button>
+          </div>
+          <p class="field-hint">仅保存在当前浏览器本地。</p>
+          <p id="login-error" class="form-error" role="alert" hidden></p>
+        </form>
       </div>
     </section>
 
     <!-- Main Workspace -->
     <section id="app-view" class="app-view" hidden aria-labelledby="app-heading">
-      <!-- Floating Glass Island Navbar -->
-      <header class="island-nav glass-surface">
+      <!-- Floating Liquid Glass Island Navbar -->
+      <header class="island-nav liquid-glass">
         <div class="brand">
           <span class="brand-jewel" aria-hidden="true"></span>
           <span id="app-heading" class="brand-name">ClawDrop</span>
@@ -108,31 +106,23 @@
         </div>
       </header>
 
-      <!-- Primary Stage: Luminous Double-Bezel Drop Well -->
+      <!-- Primary Stage: Single Pure Liquid Glass Drop Pane -->
       <section class="drop-stage" aria-label="上传文件">
-        <div class="bezel-shell drop-shell">
-          <form id="upload-form" class="bezel-core dropzone glass-surface" tabindex="0" role="button" aria-label="点击选择文件或拖拽至此上传">
-            <div class="dropzone-glow" aria-hidden="true"></div>
-            <input id="file-upload" name="file" type="file" multiple hidden>
-            <div class="dropzone-orb" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 15.5V4.5"/>
-                <path d="m7.5 9 4.5-4.5L16.5 9"/>
-                <path d="M4.5 15.5v2.25A1.75 1.75 0 0 0 6.25 19.5h11.5a1.75 1.75 0 0 0 1.75-1.75V15.5"/>
-              </svg>
-            </div>
-            <div class="dropzone-copy">
-              <strong>拖入、选取，或直接粘贴</strong>
-              <span id="dropzone-hint">松手自动上传 · 单文件上限 100 MB · <kbd>⌘V</kbd> 粘贴截图与文本</span>
-            </div>
-            <span class="dropzone-cta" aria-hidden="true">
-              <span>选择文件</span>
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M8 3.5v9M3.5 8h9"/>
-              </svg>
-            </span>
-          </form>
-        </div>
+        <form id="upload-form" class="dropzone liquid-glass" tabindex="0" role="button" aria-label="点击选择文件或拖拽至此上传">
+          <div class="dropzone-glow" aria-hidden="true"></div>
+          <input id="file-upload" name="file" type="file" multiple hidden>
+          <div class="dropzone-orb" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 15.5V4.5"/>
+              <path d="m7.5 9 4.5-4.5L16.5 9"/>
+              <path d="M4.5 15.5v2.25A1.75 1.75 0 0 0 6.25 19.5h11.5a1.75 1.75 0 0 0 1.75-1.75V15.5"/>
+            </svg>
+          </div>
+          <div class="dropzone-copy">
+            <strong>拖入、选取，或直接粘贴</strong>
+            <span id="dropzone-hint">松手自动上传 · 单文件上限 100 MB · <kbd>⌘V</kbd> 粘贴截图与文本</span>
+          </div>
+        </form>
 
         <!-- Paste plain text quick-save bar -->
         <div id="paste-text-bar" class="glass-strip inline-bar" hidden>
@@ -231,7 +221,7 @@
   <div id="drag-overlay" class="drag-overlay" hidden aria-hidden="true">
     <div class="drag-halo">
       <div class="drag-ring"></div>
-      <div class="drag-card glass-surface">
+      <div class="drag-card liquid-glass">
         <div class="dropzone-orb large">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 15.5V4.5"/>
@@ -246,7 +236,7 @@
   </div>
 
   <!-- Floating Glass Batch Island -->
-  <div id="batch-bar" class="batch-island glass-surface" hidden role="region" aria-label="批量操作">
+  <div id="batch-bar" class="batch-island liquid-glass" hidden role="region" aria-label="批量操作">
     <span id="batch-count" class="batch-count">已选 0 项</span>
     <span class="nav-sep" aria-hidden="true"></span>
     <div class="batch-actions">
@@ -257,7 +247,7 @@
   </div>
 
   <!-- Custom Glass Sort Menu -->
-  <div id="sort-menu" class="popover-menu glass-surface" hidden role="menu">
+  <div id="sort-menu" class="popover-menu liquid-glass" hidden role="menu">
     <button class="menu-item" type="button" data-sort="newest" role="menuitem">最新上传</button>
     <button class="menu-item" type="button" data-sort="oldest" role="menuitem">最早上传</button>
     <button class="menu-item" type="button" data-sort="largest" role="menuitem">体积从大到小</button>
@@ -266,7 +256,7 @@
   </div>
 
   <!-- Row Overflow Glass Menu (⋯) -->
-  <div id="row-menu" class="popover-menu glass-surface" hidden role="menu">
+  <div id="row-menu" class="popover-menu liquid-glass" hidden role="menu">
     <button class="menu-item" type="button" data-menu="share" role="menuitem">管理分享链接</button>
     <button class="menu-item" type="button" data-menu="rename" role="menuitem">重命名</button>
     <div class="menu-divider" role="separator"></div>
@@ -411,7 +401,7 @@
     </div>
   </dialog>
 
-  <div id="toast" class="toast glass-surface" role="status" hidden></div>
+  <div id="toast" class="toast liquid-glass" role="status" hidden></div>
   <script type="module" src="/app.js"></script>
 </body>
 </html>
