@@ -271,7 +271,10 @@ describe('ClawDrop API', { concurrency: false }, () => {
     assert.deepEqual(await config.json(), {
       ok: true,
       maxFileSizeMb: 1,
-      downloadRateLimitKb: 100,
+      maxStorageMb: 10240,
+      globalRateLimitKb: 3072,
+      shareRateLimitKb: 512,
+      downloadRateLimitKb: 3072,
       signIn: 'token'
     });
   });
@@ -519,7 +522,7 @@ describe('ClawDrop API', { concurrency: false }, () => {
     assert.match(response.headers.get('content-disposition'), /^attachment;/);
     assert.match(response.headers.get('content-type'), /^text\/html/);
     assert.equal(Number(response.headers.get('content-length')) > 0, true);
-    assert.equal(response.headers.get('x-clawdrop-rate-limit-kb'), '100');
+    assert.equal(response.headers.get('x-clawdrop-rate-limit-kb'), '512');
     assert.equal(await response.text(), '<script>alert(1)</script>\nhello');
 
     const sharesResponse = await fetch(`${baseUrl}/api/files/${uploadedId}/shares`, {
@@ -657,7 +660,7 @@ describe('ClawDrop API', { concurrency: false }, () => {
     assert.match(response.headers.get('content-type'), /^text\/html/);
     assert.equal(Number(response.headers.get('content-length')) > 0, true);
     assert.equal(response.headers.get('accept-ranges'), 'none');
-    assert.equal(response.headers.get('x-clawdrop-rate-limit-kb'), '100');
+    assert.equal(response.headers.get('x-clawdrop-rate-limit-kb'), '3072');
     assert.equal(await response.text(), '<script>alert(1)</script>\nhello');
 
     let count = -1;
@@ -1034,17 +1037,20 @@ describe('ClawDrop API', { concurrency: false }, () => {
     assert.match(response.headers.get('content-security-policy'), /default-src 'self'/);
     const html = await response.text();
     assert.match(html, /ClawDrop/);
+    assert.match(html, /id="boot-view"/);
     assert.match(html, /autocomplete="username"/);
     assert.match(html, /id="file-search"/);
     assert.match(html, /id="upload-form"/);
     assert.match(html, /id="download-progress-wrap"/);
     assert.match(html, /id="download-progress"/);
     assert.match(html, /id="download-progress-status"/);
-    assert.match(html, /当前下载限速：100 KB\/s/);
+    assert.match(html, /id="storage-trigger"/);
     assert.match(html, /data-filter="image"/);
     assert.match(html, /data-filter="archive"/);
+    assert.match(html, /id="quick-share-dialog"/);
     assert.match(html, /id="share-dialog"/);
     assert.doesNotMatch(html, /复制受保护下载链接/);
+    assert.doesNotMatch(html, /当前下载限速/);
 
     const favicon = await fetch(`${baseUrl}/favicon.svg`);
     assert.equal(favicon.status, 200);
@@ -1052,6 +1058,10 @@ describe('ClawDrop API', { concurrency: false }, () => {
 
     const shareStyles = await fetch(`${baseUrl}/share.css`);
     assert.equal(shareStyles.status, 200);
+    const shareScript = await fetch(`${baseUrl}/share.js`);
+    assert.equal(shareScript.status, 200);
+    const qrModule = await fetch(`${baseUrl}/vendor/qr.js`);
+    assert.equal(qrModule.status, 200);
   });
 
   test('Windows deployment helper validates configuration without changing firewall or installing PM2', async () => {

@@ -4,7 +4,6 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const fsp = require('node:fs/promises');
 const path = require('node:path');
-const { Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const Database = require('better-sqlite3');
 const contentDisposition = require('content-disposition');
@@ -12,6 +11,7 @@ const dotenv = require('dotenv');
 const express = require('express');
 const mime = require('mime-types');
 const multer = require('multer');
+const { BandwidthScheduler } = require('./lib/bandwidth-scheduler');
 
 dotenv.config({ path: path.join(__dirname, '.env') });
 
@@ -31,15 +31,15 @@ const SSO_ENABLED = Boolean(AUTH_JWT_KEY || OWNER_USER_ID);
 const ADMIN_TOKEN = SSO_ENABLED ? '' : process.env.ADMIN_TOKEN || '';
 const DEFAULT_UPLOAD_TOKEN = 'change-me-upload-token';
 const DEFAULT_ADMIN_TOKEN = 'change-me-admin-token';
-const parsedMaxFileSize = Number.parseFloat(process.env.MAX_FILE_SIZE_MB || '200');
+const parsedMaxFileSize = Number.parseFloat(process.env.MAX_FILE_SIZE_MB || '100');
 const MAX_FILE_SIZE_MB = Number.isFinite(parsedMaxFileSize) && parsedMaxFileSize > 0
   ? parsedMaxFileSize
-  : 200;
+  : 100;
 const MAX_FILE_SIZE_BYTES = Math.floor(MAX_FILE_SIZE_MB * 1024 * 1024);
-const parsedMaxStorage = Number.parseFloat(process.env.MAX_STORAGE_MB || '10240');
+const parsedMaxStorage = Number.parseFloat(process.env.MAX_STORAGE_MB || '2048');
 const MAX_STORAGE_MB = Number.isFinite(parsedMaxStorage) && parsedMaxStorage > 0
   ? parsedMaxStorage
-  : 10240;
+  : 2048;
 const MAX_STORAGE_BYTES = Math.floor(MAX_STORAGE_MB * 1024 * 1024);
 const MAX_STORED_FILES = 10000;
 const MAX_UPLOAD_REQUESTS_PER_MINUTE = 30;
@@ -47,8 +47,11 @@ const UPLOAD_RATE_WINDOW_MS = 60 * 1000;
 const MAX_ACTIVE_DOWNLOADS = 8;
 const MAX_ACTIVE_SHARE_DOWNLOADS = 2;
 const DOWNLOAD_TICKET_LIFETIME_MS = 60 * 1000;
+const PREVIEW_TICKET_LIFETIME_MS = 5 * 60 * 1000;
 const MAX_DOWNLOAD_TICKETS = 1000;
+const MAX_PREVIEW_TICKETS = 1000;
 const MAX_TEXT_PREVIEW_BYTES = 2 * 1024 * 1024;
+const MAX_SHARE_INLINE_TEXT_BYTES = 512 * 1024;
 const PUBLIC_BASE_URL = process.env.PUBLIC_BASE_URL?.trim() || '';
 const AUTO_CLEANUP_ENABLED = /^true$/i.test(process.env.AUTO_CLEANUP_ENABLED || 'false');
 const parsedCleanupDays = Number.parseFloat(process.env.AUTO_CLEANUP_DAYS || '30');
@@ -59,12 +62,23 @@ const parsedCleanupInterval = Number.parseFloat(process.env.AUTO_CLEANUP_INTERVA
 const AUTO_CLEANUP_INTERVAL_HOURS = Number.isFinite(parsedCleanupInterval) && parsedCleanupInterval > 0
   ? parsedCleanupInterval
   : 12;
-const parsedRateLimit = Number.parseFloat(process.env.CLAWDROP_RATE_LIMIT_KB || '100');
-const DOWNLOAD_RATE_LIMIT_KB = Number.isFinite(parsedRateLimit) && parsedRateLimit > 0
-  ? parsedRateLimit
-  : 100;
-const DOWNLOAD_RATE_LIMIT_BYTES_PER_SECOND = Math.max(1, Math.floor(DOWNLOAD_RATE_LIMIT_KB * 1024));
+const rawGlobalRate = process.env.CLAWDROP_GLOBAL_RATE_LIMIT_KB || process.env.CLAWDROP_RATE_LIMIT_KB || '3072';
+const parsedGlobalRate = Number.parseFloat(rawGlobalRate);
+const GLOBAL_RATE_LIMIT_KB = Number.isFinite(parsedGlobalRate) && parsedGlobalRate > 0
+  ? parsedGlobalRate
+  : 3072;
+const rawShareRate = process.env.CLAWDROP_SHARE_RATE_LIMIT_KB || '512';
+const parsedShareRate = Number.parseFloat(rawShareRate);
+const SHARE_RATE_LIMIT_KB = Math.min(
+  GLOBAL_RATE_LIMIT_KB,
+  Number.isFinite(parsedShareRate) && parsedShareRate > 0 ? parsedShareRate : 512
+);
+const DOWNLOAD_RATE_LIMIT_KB = GLOBAL_RATE_LIMIT_KB;
 const DOWNLOAD_STREAM_CHUNK_BYTES = 16 * 1024;
+const bandwidthScheduler = new BandwidthScheduler({
+  globalBytesPerSecond: Math.max(1024, Math.floor(GLOBAL_RATE_LIMIT_KB * 1024)),
+  shareBytesPerSecond: Math.max(1024, Math.floor(SHARE_RATE_LIMIT_KB * 1024))
+});
 
 function resolveProjectPath(configuredPath, fallback) {
   const value = configuredPath || fallback;
@@ -290,6 +304,19 @@ const softDeleteFile = db.prepare(`
   SET deleted_at = ?
   WHERE id = ? AND deleted_at IS NULL
 `);
+const renameFileStmt = db.prepare(`
+  UPDATE files
+  SET original_name = ?, mime_type = ?
+  WHERE id = ? AND deleted_at IS NULL
+`);
+const countActiveSharesByFile = db.prepare(`
+  SELECT file_id AS fileId, COUNT(*) AS count
+  FROM share_links
+  WHERE revoked_at IS NULL
+    AND (expires_at IS NULL OR expires_at > ?)
+    AND (max_downloads IS NULL OR download_count < max_downloads)
+  GROUP BY file_id
+`);
 const revokeShare = db.prepare(`
   UPDATE share_links
   SET revoked_at = ?
@@ -368,7 +395,7 @@ const releaseShareDownload = db.transaction((share) => {
   decrementDownloadCount.run(share.fileId);
 });
 
-function publicFile(file) {
+function publicFile(file, activeShareCount = 0) {
   return {
     id: file.id,
     originalName: file.originalName,
@@ -377,6 +404,7 @@ function publicFile(file) {
     sha256: file.sha256,
     uploadedAt: file.uploadedAt,
     downloadCount: file.downloadCount,
+    activeShareCount,
     downloadUrl: `/api/files/${file.id}/download`,
     previewUrl: `/api/files/${file.id}/preview`
   };
@@ -444,16 +472,19 @@ function formatRateLimitKb(value) {
   return Number.isInteger(value) ? String(value) : value.toFixed(2).replace(/\.?0+$/, '');
 }
 
-function createDownloadThrottle(bytesPerSecond) {
-  let scheduledAt = Date.now();
-  return new Transform({
-    transform(chunk, _encoding, callback) {
-      const now = Date.now();
-      const delayMs = Math.max(0, scheduledAt - now);
-      scheduledAt = Math.max(now, scheduledAt) + (chunk.length / bytesPerSecond) * 1000;
-      setTimeout(() => callback(null, chunk), delayMs);
-    }
-  });
+function formatShareExpiry(iso) {
+  if (!iso) return '永久有效';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false
+  }).format(date);
 }
 
 let activeDownloads = 0;
@@ -500,6 +531,27 @@ function redeemDownloadTicket(req) {
   return false;
 }
 
+const previewTickets = new Map();
+function prunePreviewTickets() {
+  const now = Date.now();
+  for (const [token, ticket] of previewTickets) {
+    if (ticket.expiresAt <= now) previewTickets.delete(token);
+  }
+}
+
+function hasValidPreviewTicket(req) {
+  const cookies = (req.get('cookie') || '').split(';');
+  const now = Date.now();
+  for (const cookie of cookies) {
+    const [name, token] = cookie.trim().split('=', 2);
+    if (name !== 'clawdrop_preview' || !/^[A-Za-z0-9_-]{43}$/.test(token || '')) continue;
+    const ticket = previewTickets.get(token);
+    if (!ticket || ticket.fileId !== req.params.id || ticket.expiresAt <= now) continue;
+    return true;
+  }
+  return false;
+}
+
 function requireDownloadAccess(req, res, next) {
   const match = /^Bearer\s+(.+)$/i.exec(req.get('authorization') || '');
   if (match && tokensMatch(match[1], ADMIN_TOKEN)) return next();
@@ -508,9 +560,18 @@ function requireDownloadAccess(req, res, next) {
   return res.status(401).json({ ok: false, error: 'Unauthorized' });
 }
 
+function requirePreviewAccess(req, res, next) {
+  const match = /^Bearer\s+(.+)$/i.exec(req.get('authorization') || '');
+  if (match && tokensMatch(match[1], ADMIN_TOKEN)) return next();
+  if (req.method === 'GET' && hasValidPreviewTicket(req)) return next();
+  if (authGate && match) return requireAdmin(req, res, next);
+  return res.status(401).json({ ok: false, error: 'Unauthorized' });
+}
+
 async function sendRateLimitedDownload(req, res, next, {
   filePath,
   originalName,
+  priority = 'owner',
   onComplete,
   onFailure
 }) {
@@ -522,18 +583,20 @@ async function sendRateLimitedDownload(req, res, next, {
       return;
     }
 
+    const effectiveRateKb = priority === 'owner' ? GLOBAL_RATE_LIMIT_KB : SHARE_RATE_LIMIT_KB;
     res.attachment(normalizeOriginalName(originalName));
     res.type(mime.lookup(originalName) || 'application/octet-stream');
     res.set({
       'Accept-Ranges': 'none',
       'Cache-Control': 'no-store',
       'Content-Length': String(stats.size),
-      'X-ClawDrop-Rate-Limit-KB': formatRateLimitKb(DOWNLOAD_RATE_LIMIT_KB)
+      'X-ClawDrop-Rate-Limit-KB': formatRateLimitKb(effectiveRateKb)
     });
+    res.flushHeaders();
 
     await pipeline(
       fs.createReadStream(filePath, { highWaterMark: DOWNLOAD_STREAM_CHUNK_BYTES }),
-      createDownloadThrottle(DOWNLOAD_RATE_LIMIT_BYTES_PER_SECOND),
+      bandwidthScheduler.createStream({ priority, maxChunkBytes: DOWNLOAD_STREAM_CHUNK_BYTES }),
       res
     );
     if (onComplete) onComplete();
@@ -549,45 +612,96 @@ async function sendRateLimitedDownload(req, res, next, {
   }
 }
 
-function sendSharePage(res, { statusCode, title, message, share = null }) {
-  const active = share && statusCode === 200;
+function sharePreviewKind(originalName) {
+  const ext = path.extname(String(originalName || '')).toLowerCase();
+  if (imagePreviewTypes.has(ext)) return 'image';
+  if (ext === '.pdf') return 'pdf';
+  if (textPreviewExtensions.has(ext)) return 'text';
+  return null;
+}
+
+async function sendSharePage(res, { statusCode, title, message, share = null, filePath = null }) {
+  const active = Boolean(share && statusCode === 200);
   const remaining = active && share.maxDownloads !== null
     ? Math.max(share.maxDownloads - share.downloadCount, 0)
     : null;
-  const details = active
-    ? `<dl class="share-details">
-        <div><dt>文件大小</dt><dd>${escapeHtml(formatFileSize(share.size))}</dd></div>
-        <div><dt>文件类型</dt><dd>${escapeHtml(share.mimeType)}</dd></div>
-        <div><dt>过期时间</dt><dd>${escapeHtml(share.expiresAt || '不限')}</dd></div>
-        <div><dt>剩余下载</dt><dd>${remaining === null ? '不限次数' : `${remaining} 次`}</dd></div>
-      </dl>`
+  const metaPills = active
+    ? `<div class="share-meta-row">
+        <span>${escapeHtml(formatFileSize(share.size))}</span>
+        <span class="dot" aria-hidden="true"></span>
+        <span>${escapeHtml(formatShareExpiry(share.expiresAt))} 到期</span>
+        <span class="dot" aria-hidden="true"></span>
+        <span>${remaining === null ? '不限次数' : `剩余 ${remaining} 次`}</span>
+      </div>`
     : '';
+
+  let previewBlock = '';
+  if (active && filePath) {
+    const kind = sharePreviewKind(share.originalName);
+    const previewHref = `/s/${encodeURIComponent(share.token)}/preview`;
+    if (kind === 'image') {
+      previewBlock = `<div class="share-preview share-preview-image">
+        <img src="${previewHref}" alt="${escapeHtml(share.originalName)}" loading="eager">
+      </div>`;
+    } else if (kind === 'pdf') {
+      previewBlock = `<div class="share-preview share-preview-pdf">
+        <iframe src="${previewHref}" title="${escapeHtml(share.originalName)} 预览"></iframe>
+      </div>`;
+    } else if (kind === 'text' && share.size <= MAX_SHARE_INLINE_TEXT_BYTES) {
+      try {
+        const text = await fsp.readFile(filePath, 'utf8');
+        previewBlock = `<div class="share-preview share-preview-text">
+          <div class="share-preview-bar">
+            <span>内容预览</span>
+            <button type="button" class="share-copy-btn" data-copy-target="share-text-content">复制内容</button>
+          </div>
+          <pre id="share-text-content">${escapeHtml(text)}</pre>
+        </div>`;
+      } catch {
+        previewBlock = '';
+      }
+    } else if (kind === 'text' && share.size <= MAX_TEXT_PREVIEW_BYTES) {
+      previewBlock = `<div class="share-preview share-preview-note">
+        <span>文本文件较大（${escapeHtml(formatFileSize(share.size))}），可直接打开纯文本预览或下载。</span>
+        <a class="share-inline-link" href="${previewHref}" target="_blank" rel="noopener">新标签预览</a>
+      </div>`;
+    }
+  }
+
   const action = active
     ? `<a class="share-download" href="/s/${encodeURIComponent(share.token)}/download">下载文件</a>`
     : '<a class="share-secondary" href="/">返回 ClawDrop</a>';
+
   res.status(statusCode).type('html').send(`<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <meta name="theme-color" content="#f4f7f4">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#F8F7F4" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#141413" media="(prefers-color-scheme: dark)">
   <title>${escapeHtml(title)} · ClawDrop</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/share.css">
 </head>
 <body>
   <main class="share-shell">
-    <section class="share-card">
-      <div class="share-brand"><span class="share-mark" aria-hidden="true">◆</span>ClawDrop</div>
-      <p class="share-label">临时文件分享</p>
-      <h1>${escapeHtml(title)}</h1>
-      <p class="share-message">${escapeHtml(message)}</p>
-      ${details}
+    <header class="share-topbar">
+      <div class="share-brand">
+        <span class="share-mark" aria-hidden="true"></span>
+        <span>ClawDrop</span>
+      </div>
+      <span class="share-badge">临时分享</span>
+    </header>
+    <article class="share-card">
+      <h1 class="share-title">${escapeHtml(title)}</h1>
+      ${active ? metaPills : `<p class="share-message">${escapeHtml(message)}</p>`}
+      ${previewBlock}
       <div class="share-actions">${action}</div>
-      <p class="share-footnote">此页面只提供当前文件，不包含文件列表或管理权限。</p>
-    </section>
+      <p class="share-footnote">仅包含当前分享文件，不暴露其他文件与管理权限。</p>
+    </article>
   </main>
+  <script type="module" src="/share.js"></script>
 </body>
 </html>`);
 }
@@ -784,7 +898,7 @@ async function handleUpload(req, res, next) {
 const app = express();
 app.disable('x-powered-by');
 // Allow CORS token fetch to the self-hosted unified auth portal when SSO is enabled.
-const CONTENT_SECURITY_POLICY = "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' blob: data:; style-src 'self'; frame-src blob:; script-src 'self'"
+const CONTENT_SECURITY_POLICY = "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' blob: data:; media-src 'self' blob:; style-src 'self'; frame-src 'self' blob:; script-src 'self'"
   + `; connect-src 'self'${SSO_ENABLED ? ` ${AUTH_ISSUER}` : ''}`;
 app.use((_req, res, next) => {
   res.set({
@@ -813,6 +927,9 @@ app.get('/api/config', (_req, res) => {
   res.json({
     ok: true,
     maxFileSizeMb: MAX_FILE_SIZE_MB,
+    maxStorageMb: MAX_STORAGE_MB,
+    globalRateLimitKb: GLOBAL_RATE_LIMIT_KB,
+    shareRateLimitKb: SHARE_RATE_LIMIT_KB,
     downloadRateLimitKb: DOWNLOAD_RATE_LIMIT_KB,
     signIn: SSO_ENABLED ? 'sso' : 'token',
     ...(SSO_ENABLED ? { authUrl: AUTH_ISSUER } : {})
@@ -836,14 +953,137 @@ app.post('/api/admin/cleanup', requireAdmin, async (req, res) => {
   return res.json(await runCleanup({ olderThanDays, dryRun }));
 });
 
-app.get('/api/files', requireAdmin, (_req, res) => {
-  res.json({ ok: true, files: listActiveFiles.all().map(publicFile) });
+app.get('/api/files', requireAdmin, async (_req, res, next) => {
+  try {
+    const shareCounts = new Map(
+      countActiveSharesByFile.all(new Date().toISOString()).map((row) => [row.fileId, row.count])
+    );
+    const files = listActiveFiles.all().map((f) => publicFile(f, shareCounts.get(f.id) || 0));
+    const used = await storageUsage();
+    res.json({
+      ok: true,
+      files,
+      storage: {
+        usedBytes: used.bytes,
+        maxBytes: MAX_STORAGE_BYTES,
+        fileCount: files.length,
+        maxFiles: MAX_STORED_FILES
+      }
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+app.post('/api/files/batch-delete', requireAdmin, async (req, res) => {
+  const ids = req.body?.ids;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 100
+      || !ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 64)) {
+    return res.status(400).json({ ok: false, error: 'ids must be a non-empty array of up to 100 file IDs' });
+  }
+  const uniqueIds = [...new Set(ids)];
+  let deleted = 0;
+  let failed = 0;
+  const nowIso = new Date().toISOString();
+  for (const id of uniqueIds) {
+    const file = getActiveFile.get(id);
+    const filePath = file && safeStoredPath(file.storedName);
+    if (!file || !filePath) {
+      failed += 1;
+      continue;
+    }
+    try {
+      await fsp.unlink(filePath).catch((error) => {
+        if (error.code !== 'ENOENT') throw error;
+      });
+      softDeleteFileAndShares(nowIso, file.id);
+      deleted += 1;
+    } catch {
+      failed += 1;
+    }
+  }
+  return res.json({ ok: true, deleted, failed });
 });
 
 app.get('/api/files/:id', requireAdmin, (req, res) => {
   const file = getActiveFile.get(req.params.id);
   if (!file) return res.status(404).json({ ok: false, error: 'File not found' });
-  return res.json({ ok: true, file: publicFile(file) });
+  const shareCounts = new Map(
+    countActiveSharesByFile.all(new Date().toISOString()).map((row) => [row.fileId, row.count])
+  );
+  return res.json({ ok: true, file: publicFile(file, shareCounts.get(file.id) || 0) });
+});
+
+app.patch('/api/files/:id', requireAdmin, (req, res) => {
+  const file = getActiveFile.get(req.params.id);
+  if (!file) return res.status(404).json({ ok: false, error: 'File not found' });
+  const rawName = req.body?.originalName;
+  if (typeof rawName !== 'string' || !rawName.trim()) {
+    return res.status(400).json({ ok: false, error: 'originalName is required' });
+  }
+  const cleanName = normalizeOriginalName(rawName);
+  const newMime = mime.lookup(cleanName) || 'application/octet-stream';
+  renameFileStmt.run(cleanName, newMime, file.id);
+  const updated = getActiveFile.get(file.id);
+  const shareCounts = new Map(
+    countActiveSharesByFile.all(new Date().toISOString()).map((row) => [row.fileId, row.count])
+  );
+  return res.json({ ok: true, file: publicFile(updated, shareCounts.get(file.id) || 0) });
+});
+
+app.post('/api/files/:id/preview-ticket', requireAdmin, async (req, res) => {
+  const file = getActiveFile.get(req.params.id);
+  const filePath = file && safeStoredPath(file.storedName);
+  if (!file || !filePath || !(await fileExists(filePath))) {
+    return res.status(404).json({ ok: false, error: 'File not found' });
+  }
+  prunePreviewTickets();
+  if (previewTickets.size >= MAX_PREVIEW_TICKETS) {
+    return res.status(429).json({ ok: false, error: 'Too many active previews' });
+  }
+  const token = crypto.randomBytes(32).toString('base64url');
+  const url = `/api/files/${file.id}/preview`;
+  previewTickets.set(token, {
+    fileId: file.id,
+    expiresAt: Date.now() + PREVIEW_TICKET_LIFETIME_MS
+  });
+  const localHost = ['localhost', '127.0.0.1', '::1'].includes(req.hostname);
+  res.cookie('clawdrop_preview', token, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: PUBLIC_BASE_URL.startsWith('https://') || !localHost,
+    path: url,
+    maxAge: PREVIEW_TICKET_LIFETIME_MS
+  });
+  return res.set('Cache-Control', 'no-store').json({ ok: true, url });
+});
+
+app.post('/api/files/:id/quick-share', requireAdmin, (req, res) => {
+  const file = getActiveFile.get(req.params.id);
+  if (!file) return res.status(404).json({ ok: false, error: 'File not found' });
+
+  const minReusableMs = Date.now() + 60 * 60 * 1000;
+  const existing = listActiveSharesByFile.all(file.id).find((s) => (
+    s.maxDownloads === null
+    && (!s.expiresAt || Date.parse(s.expiresAt) > minReusableMs)
+  ));
+  if (existing) {
+    return res.json({ ok: true, reused: true, share: publicShare(existing, req) });
+  }
+
+  const createdAt = new Date();
+  const share = {
+    id: crypto.randomUUID(),
+    fileId: file.id,
+    token: crypto.randomBytes(32).toString('base64url'),
+    createdAt: createdAt.toISOString(),
+    expiresAt: new Date(createdAt.getTime() + 24 * 60 * 60 * 1000).toISOString(),
+    maxDownloads: null,
+    downloadCount: 0,
+    revokedAt: null
+  };
+  insertShare.run(share);
+  return res.status(201).json({ ok: true, reused: false, share: publicShare(share, req) });
 });
 
 app.post('/api/files/:id/download-ticket', requireAdmin, async (req, res) => {
@@ -955,8 +1195,63 @@ app.get('/s/:token', async (req, res) => {
     statusCode: 200,
     title: share.originalName,
     message: '此文件由 ClawDrop 临时分享。',
-    share
+    share,
+    filePath
   });
+});
+
+app.get('/s/:token/preview', async (req, res, next) => {
+  const token = /^[A-Za-z0-9_-]{43,}$/.test(req.params.token) ? req.params.token : null;
+  const share = token ? getShareByToken.get(token) : null;
+  const availability = shareAvailability(share);
+  if (availability !== 'active') {
+    return res.status(availability === 'missing' ? 404 : 410).json({ ok: false, error: 'Share unavailable' });
+  }
+  const filePath = safeStoredPath(share.storedName);
+  if (!filePath || !(await fileExists(filePath))) {
+    return res.status(404).json({ ok: false, error: 'File not found' });
+  }
+  const extension = path.extname(share.originalName).toLowerCase();
+  let contentType = null;
+  if (imagePreviewTypes.has(extension)) {
+    contentType = imagePreviewTypes.get(extension);
+  } else if (extension === '.pdf') {
+    contentType = 'application/pdf';
+  } else if (textPreviewExtensions.has(extension)) {
+    if (share.size > MAX_TEXT_PREVIEW_BYTES) {
+      return res.status(413).json({ ok: false, error: 'Text preview is limited to 2 MB' });
+    }
+    contentType = 'text/plain; charset=utf-8';
+  } else {
+    return res.status(415).json({ ok: false, error: 'Preview is not supported for this file type' });
+  }
+
+  const releaseSlot = reserveDownload(share.id);
+  if (!releaseSlot) {
+    return res.status(429).json({ ok: false, error: 'Too many active downloads' });
+  }
+  try {
+    const stats = await fsp.stat(filePath);
+    res.set({
+      'Content-Disposition': contentDisposition(normalizeOriginalName(share.originalName), { type: 'inline' }),
+      'Cache-Control': 'no-store',
+      'Content-Length': String(stats.size),
+      'X-ClawDrop-Rate-Limit-KB': formatRateLimitKb(SHARE_RATE_LIMIT_KB)
+    });
+    res.type(contentType);
+    await pipeline(
+      fs.createReadStream(filePath, { highWaterMark: DOWNLOAD_STREAM_CHUNK_BYTES }),
+      bandwidthScheduler.createStream({ priority: 'share', maxChunkBytes: DOWNLOAD_STREAM_CHUNK_BYTES }),
+      res
+    );
+  } catch (error) {
+    if (error && (error.code === 'ERR_STREAM_PREMATURE_CLOSE' || req.destroyed || res.destroyed)) {
+      return;
+    }
+    if (!res.headersSent) next(error);
+  } finally {
+    releaseSlot();
+  }
 });
 
 app.get('/s/:token/download', async (req, res, next) => {
@@ -1003,6 +1298,7 @@ app.get('/s/:token/download', async (req, res, next) => {
     await sendRateLimitedDownload(req, res, next, {
       filePath,
       originalName: claimed.share.originalName,
+      priority: 'share',
       onFailure: () => {
         if (!res.headersSent) releaseShareDownload(claimed.share);
       }
@@ -1025,6 +1321,7 @@ app.get('/api/files/:id/download', requireDownloadAccess, async (req, res, next)
     await sendRateLimitedDownload(req, res, next, {
       filePath,
       originalName: file.originalName,
+      priority: 'owner',
       onComplete: () => {
         incrementDownloadCount.run(file.id);
       }
@@ -1039,13 +1336,31 @@ const imagePreviewTypes = new Map([
   ['.jpg', 'image/jpeg'],
   ['.jpeg', 'image/jpeg'],
   ['.gif', 'image/gif'],
-  ['.webp', 'image/webp']
+  ['.webp', 'image/webp'],
+  ['.avif', 'image/avif']
+]);
+const videoPreviewTypes = new Map([
+  ['.mp4', 'video/mp4'],
+  ['.webm', 'video/webm'],
+  ['.mov', 'video/quicktime'],
+  ['.m4v', 'video/mp4']
+]);
+const audioPreviewTypes = new Map([
+  ['.mp3', 'audio/mpeg'],
+  ['.wav', 'audio/wav'],
+  ['.ogg', 'audio/ogg'],
+  ['.m4a', 'audio/mp4'],
+  ['.flac', 'audio/flac'],
+  ['.aac', 'audio/aac']
 ]);
 const textPreviewExtensions = new Set([
-  '.txt', '.log', '.md', '.json', '.js', '.css', '.html', '.htm'
+  '.txt', '.log', '.md', '.markdown', '.json', '.js', '.mjs', '.cjs',
+  '.ts', '.tsx', '.jsx', '.css', '.html', '.htm', '.xml', '.yaml',
+  '.yml', '.toml', '.ini', '.sh', '.py', '.go', '.rs', '.java',
+  '.c', '.cpp', '.h', '.sql', '.csv'
 ]);
 
-app.get('/api/files/:id/preview', requireAdmin, async (req, res) => {
+app.get('/api/files/:id/preview', requirePreviewAccess, async (req, res) => {
   const file = getActiveFile.get(req.params.id);
   const filePath = file && safeStoredPath(file.storedName);
   if (!file || !filePath || !(await fileExists(filePath))) {
@@ -1053,7 +1368,10 @@ app.get('/api/files/:id/preview', requireAdmin, async (req, res) => {
   }
 
   const extension = path.extname(file.originalName).toLowerCase();
-  res.set('Content-Disposition', contentDisposition(normalizeOriginalName(file.originalName), { type: 'inline' }));
+  res.set({
+    'Content-Disposition': contentDisposition(normalizeOriginalName(file.originalName), { type: 'inline' }),
+    'Cache-Control': 'private, max-age=60'
+  });
 
   if (imagePreviewTypes.has(extension)) {
     res.type(imagePreviewTypes.get(extension));
@@ -1061,6 +1379,14 @@ app.get('/api/files/:id/preview', requireAdmin, async (req, res) => {
   }
   if (extension === '.pdf') {
     res.type('application/pdf');
+    return res.sendFile(filePath);
+  }
+  if (videoPreviewTypes.has(extension)) {
+    res.type(videoPreviewTypes.get(extension));
+    return res.sendFile(filePath);
+  }
+  if (audioPreviewTypes.has(extension)) {
+    res.type(audioPreviewTypes.get(extension));
     return res.sendFile(filePath);
   }
   if (textPreviewExtensions.has(extension)) {

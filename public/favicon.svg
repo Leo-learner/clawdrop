@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="ClawDrop">
-  <rect width="64" height="64" rx="13" fill="#287f82"/>
-  <path d="M32 11 53 32 32 53 11 32Z" fill="none" stroke="#fff" stroke-width="7"/>
-  <path d="M24 24h16v16H24z" fill="#fff"/>
+  <rect width="64" height="64" rx="14" fill="#F8F7F4"/>
+  <rect x="10" y="10" width="44" height="44" rx="11" fill="none" stroke="#2F6F6D" stroke-width="5"/>
+  <rect x="22" y="22" width="20" height="20" rx="5" fill="#2F6F6D"/>
 </svg>
