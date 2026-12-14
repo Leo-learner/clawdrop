@@ -2,7 +2,7 @@ import { bootDkzAuth } from '/vendor/dkz-boot.js';
 import { createQrSvg } from '/vendor/qr.js';
 
 const TOKEN_KEY = 'clawdrop.ADMIN_TOKEN';
-const VIEW_KEY = 'clawdrop.VIEW_MODE';
+const VIEW_KEY = 'clawdrop.VIEW_MODE_V2';
 const SORT_KEY = 'clawdrop.SORT_MODE';
 const THEME_KEY = 'clawdrop.THEME';
 const NATIVE_DOWNLOAD_THRESHOLD_BYTES = 16 * 1024 * 1024;
@@ -38,6 +38,11 @@ const themeToggleBtn = document.querySelector('#theme-toggle');
 const uploadForm = document.querySelector('#upload-form');
 const uploadInput = document.querySelector('#file-upload');
 const dropzoneHint = document.querySelector('#dropzone-hint');
+const lensProgressArc = document.querySelector('#lens-progress-arc');
+const lensArrow = document.querySelector('#lens-arrow');
+const lensPercent = document.querySelector('#lens-percent');
+const chamberTitle = document.querySelector('#chamber-title');
+const LENS_CIRCUMFERENCE = 2 * Math.PI * 52;
 const dragOverlay = document.querySelector('#drag-overlay');
 const pasteTextBar = document.querySelector('#paste-text-bar');
 const pasteTextPreview = document.querySelector('#paste-text-preview');
@@ -136,7 +141,7 @@ let currentFiles = [];
 let selectedIds = new Set();
 let activeFilter = 'all';
 let searchQuery = '';
-let viewMode = localStorage.getItem(VIEW_KEY) === 'grid' ? 'grid' : 'list';
+let viewMode = localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid';
 let sortMode = ['newest', 'oldest', 'largest', 'smallest', 'name'].includes(localStorage.getItem(SORT_KEY))
   ? localStorage.getItem(SORT_KEY)
   : 'newest';
@@ -388,6 +393,18 @@ function fileCategory(file) {
   return 'other';
 }
 
+function categoryLabel(cat) {
+  const labels = {
+    image: '图片',
+    pdf: 'PDF 文档',
+    text: '文本代码',
+    media: '音视频',
+    archive: '压缩包',
+    other: '文件'
+  };
+  return labels[cat] || '文件';
+}
+
 function previewKind(file) {
   const ext = fileExtension(file);
   if (IMAGE_EXTS.has(ext)) return 'image';
@@ -470,8 +487,20 @@ function renderThumbImage(container, objectUrl) {
   container.replaceChildren(img);
 }
 
-function attachThumb(container, file) {
-  container.textContent = fileBadgeLabel(file);
+function attachThumb(container, file, { isCard = false } = {}) {
+  const cat = fileCategory(file);
+  container.dataset.tone = cat;
+  if (isCard) {
+    const extEl = document.createElement('span');
+    extEl.className = 'cover-ext';
+    extEl.textContent = fileBadgeLabel(file);
+    const subEl = document.createElement('span');
+    subEl.className = 'cover-sub';
+    subEl.textContent = categoryLabel(cat);
+    container.replaceChildren(extEl, subEl);
+  } else {
+    container.textContent = fileBadgeLabel(file);
+  }
   if (previewKind(file) !== 'image') return;
   if (thumbCache.has(file.id)) {
     renderThumbImage(container, thumbCache.get(file.id));
@@ -486,7 +515,7 @@ function attachThumb(container, file) {
 function makeIconButton(iconHtml, label, onClick) {
   const btn = document.createElement('button');
   btn.type = 'button';
-  btn.className = 'icon-btn icon-btn-sm';
+  btn.className = 'glass-icon glass-icon-xs';
   btn.setAttribute('aria-label', label);
   btn.title = label;
   btn.innerHTML = iconHtml;
@@ -504,13 +533,13 @@ function renderFiles() {
 
   if (!files.length) {
     const empty = document.createElement('div');
-    empty.className = 'empty-state';
+    empty.className = 'empty-state lg-panel';
     const title = document.createElement('strong');
-    title.textContent = currentFiles.length ? '没有匹配的文件' : '文件箱还是空的';
+    title.textContent = currentFiles.length ? '没有匹配的文件' : '文件空间还是空的';
     const detail = document.createElement('span');
     detail.textContent = currentFiles.length
       ? '换个关键词或切换筛选试试。'
-      : '拖入文件、点击上方投放区，或按 ⌘V 粘贴截图即可开始。';
+      : '拖入文件、点击左侧传送舱，或按 ⌘V 粘贴截图即可开始。';
     empty.append(title, detail);
     fileList.append(empty);
     updateBatchBar();
@@ -531,7 +560,7 @@ function renderFiles() {
     });
 
     const actions = document.createElement('div');
-    actions.className = 'file-actions';
+    actions.className = viewMode === 'grid' ? 'card-float-actions' : 'file-actions';
     actions.append(dlBtn, shareBtn, moreBtn);
 
     const nameBtn = document.createElement('button');
@@ -558,32 +587,29 @@ function renderFiles() {
 
     if (viewMode === 'grid') {
       const card = document.createElement('article');
-      card.className = `file-card liquid-glass${isSelected ? ' selected' : ''}`;
+      card.className = `file-card lg-panel${isSelected ? ' selected' : ''}`;
       card.dataset.fileId = file.id;
       card.style.setProperty('--i', String(staggerIdx));
       checkbox.className = 'file-card-check';
 
-      const previewBox = document.createElement('div');
-      previewBox.className = 'file-card-preview';
-      previewBox.addEventListener('click', () => previewFile(file));
-      attachThumb(previewBox, file);
+      const cover = document.createElement('div');
+      cover.className = 'file-card-cover';
+      cover.addEventListener('click', () => previewFile(file));
+      attachThumb(cover, file, { isCard: true });
 
       const body = document.createElement('div');
       body.className = 'file-card-body';
 
-      const footer = document.createElement('div');
-      footer.className = 'file-card-footer';
-      const meta = document.createElement('span');
+      const meta = document.createElement('div');
       meta.className = 'file-submeta mono';
       meta.textContent = `${formatBytes(file.size)} · ${formatRelativeDate(file.uploadedAt)}`;
-      footer.append(meta, actions);
 
-      body.append(nameBtn, footer);
-      card.append(checkbox, previewBox, body);
+      body.append(nameBtn, meta);
+      card.append(checkbox, actions, cover, body);
       fragment.append(card);
     } else {
       const row = document.createElement('article');
-      row.className = `file-row${isSelected ? ' selected' : ''}`;
+      row.className = `file-row lg-panel${isSelected ? ' selected' : ''}`;
       row.dataset.fileId = file.id;
       row.style.setProperty('--i', String(staggerIdx));
       checkbox.className = 'file-check';
@@ -591,7 +617,7 @@ function renderFiles() {
       const thumb = document.createElement('div');
       thumb.className = 'file-thumb';
       thumb.addEventListener('click', () => previewFile(file));
-      attachThumb(thumb, file);
+      attachThumb(thumb, file, { isCard: false });
 
       const info = document.createElement('div');
       info.className = 'file-info';
@@ -661,7 +687,7 @@ async function loadConfig() {
     };
     signInMode = cfg.signIn === 'token' ? 'token' : 'sso';
     authUrl = cfg.authUrl || undefined;
-    dropzoneHint.innerHTML = `支持多文件自动上传 · 单文件上限 ${appConfig.maxFileSizeMb} MB · <kbd>⌘V</kbd> 粘贴截图与文字`;
+    dropzoneHint.innerHTML = `点击选取、随处拖入，或 <kbd>⌘V</kbd> 粘贴 · 上限 ${appConfig.maxFileSizeMb} MB`;
     return true;
   } catch {
     // Never fall back to ADMIN_TOKEN screen on transient network errors
@@ -671,9 +697,41 @@ async function loadConfig() {
 }
 
 // ============================================================================
-// Upload Queue (Auto-Upload, Multi-File, Cancelable)
+// Upload Queue (Auto-Upload, Multi-File, Cancelable + Circular Drop Lens)
 // ============================================================================
+function updateLensProgress() {
+  if (!lensProgressArc) return;
+  const active = uploadQueue.filter((item) => item.status === 'uploading' || item.status === 'queued');
+  const valid = uploadQueue.filter((item) => item.status !== 'error');
+  if (active.length > 0 && valid.length > 0) {
+    const pct = Math.min(100, Math.round(valid.reduce((sum, item) => sum + (item.percent || 0), 0) / valid.length));
+    lensProgressArc.style.strokeDashoffset = String((LENS_CIRCUMFERENCE * (1 - pct / 100)).toFixed(2));
+    if (lensArrow) lensArrow.hidden = true;
+    if (lensPercent) {
+      lensPercent.hidden = false;
+      lensPercent.textContent = `${pct}%`;
+    }
+    if (chamberTitle) {
+      chamberTitle.textContent = active.length > 1 ? `正在传入 ${active.length} 个文件…` : '正在传入空间…';
+    }
+  } else if (valid.length > 0 && valid.every((item) => item.status === 'done')) {
+    lensProgressArc.style.strokeDashoffset = '0';
+    if (lensArrow) lensArrow.hidden = true;
+    if (lensPercent) {
+      lensPercent.hidden = false;
+      lensPercent.textContent = '100%';
+    }
+    if (chamberTitle) chamberTitle.textContent = '传入完成';
+  } else {
+    lensProgressArc.style.strokeDashoffset = String(LENS_CIRCUMFERENCE.toFixed(2));
+    if (lensArrow) lensArrow.hidden = false;
+    if (lensPercent) lensPercent.hidden = true;
+    if (chamberTitle) chamberTitle.textContent = '轻放文件于此';
+  }
+}
+
 function renderUploadQueue() {
+  updateLensProgress();
   if (!uploadQueue.length) {
     uploadQueueEl.hidden = true;
     uploadQueueEl.replaceChildren();
@@ -683,7 +741,7 @@ function renderUploadQueue() {
   const fragment = document.createDocumentFragment();
   for (const item of uploadQueue) {
     const row = document.createElement('div');
-    row.className = `glass-strip queue-item${item.status === 'error' ? ' error' : ''}`;
+    row.className = `queue-item${item.status === 'error' ? ' error' : ''}`;
 
     const head = document.createElement('div');
     head.className = 'queue-item-head';
@@ -703,7 +761,7 @@ function renderUploadQueue() {
     if (item.status === 'uploading' || item.status === 'queued') {
       const cancelBtn = document.createElement('button');
       cancelBtn.type = 'button';
-      cancelBtn.className = 'icon-btn icon-btn-xs';
+      cancelBtn.className = 'glass-icon glass-icon-xs';
       cancelBtn.setAttribute('aria-label', `取消上传 ${item.file.name}`);
       cancelBtn.textContent = '×';
       cancelBtn.addEventListener('click', () => cancelUploadItem(item.id));
@@ -1280,6 +1338,7 @@ function openCleanupDialog() {
   const pct = max > 0 ? Math.min(100, Math.round((used / max) * 100)) : 0;
   cleanupSummary.textContent = `已用 ${formatBytes(used)} / ${formatBytes(max)}（${pct}%）· 共 ${currentFiles.length} 个文件`;
   cleanupStorageFill.style.width = `${pct}%`;
+  cleanupStorageFill.classList.toggle('warn', pct >= 85);
   cleanupStatus.hidden = true;
   cleanupExecuteBtn.disabled = true;
   cleanupDialog.showModal();
@@ -1474,17 +1533,17 @@ sortMenu.addEventListener('click', (e) => {
   applySortMode(btn.dataset.sort);
 });
 
-function setViewMode(mode) {
+function setViewMode(mode, persist = true) {
   viewMode = mode;
-  localStorage.setItem(VIEW_KEY, mode);
+  if (persist) localStorage.setItem(VIEW_KEY, mode);
   viewListBtn.classList.toggle('active', mode === 'list');
   viewListBtn.setAttribute('aria-pressed', String(mode === 'list'));
   viewGridBtn.classList.toggle('active', mode === 'grid');
   viewGridBtn.setAttribute('aria-pressed', String(mode === 'grid'));
   renderFiles();
 }
-viewListBtn.addEventListener('click', () => setViewMode('list'));
-viewGridBtn.addEventListener('click', () => setViewMode('grid'));
+viewListBtn.addEventListener('click', () => setViewMode('list', true));
+viewGridBtn.addEventListener('click', () => setViewMode('grid', true));
 
 // Batch bar
 batchSelectAllBtn.addEventListener('click', () => {
@@ -1727,7 +1786,7 @@ ssoSecondary.addEventListener('click', () => authClient?.signIn(location.href));
 // ============================================================================
 initTheme();
 applySortMode(sortMode);
-setViewMode(viewMode);
+setViewMode(viewMode, false);
 showBoot();
 
 const configOk = await loadConfig();

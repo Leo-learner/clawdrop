@@ -678,8 +678,8 @@ async function sendSharePage(res, { statusCode, title, message, share = null, fi
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#F3F2EE" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0B0C0E" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F4F6FB" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#06080F" media="(prefers-color-scheme: dark)">
   <title>${escapeHtml(title)} · ClawDrop</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/share.css">
@@ -688,11 +688,18 @@ async function sendSharePage(res, { statusCode, title, message, share = null, fi
   <div class="ambient-canvas" aria-hidden="true">
     <div class="ambient-orb orb-a"></div>
     <div class="ambient-orb orb-b"></div>
+    <div class="ambient-orb orb-c"></div>
   </div>
   <main class="share-shell">
     <header class="share-topbar">
       <div class="share-brand">
-        <span class="share-mark" aria-hidden="true"></span>
+        <span class="share-mark" aria-hidden="true">
+          <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M9 13V4.5"/>
+            <path d="m5.5 8 3.5-3.5L12.5 8"/>
+            <path d="M4 14.5h10"/>
+          </svg>
+        </span>
         <span>ClawDrop</span>
       </div>
       <span class="share-badge">临时分享</span>

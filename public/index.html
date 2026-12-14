@@ -4,100 +4,100 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#F3F2EE" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#0B0C0E" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F4F6FB" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#06080F" media="(prefers-color-scheme: dark)">
   <title>ClawDrop</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
-  <!-- Fixed Atmospheric Light Field (gives frosted glass real light to refract) -->
-  <div class="ambient-canvas" aria-hidden="true">
-    <div class="ambient-orb orb-a"></div>
-    <div class="ambient-orb orb-b"></div>
-    <div class="ambient-orb orb-c"></div>
-    <div class="ambient-grain"></div>
+  <!-- Living Iridescent Aurora Backdrop -->
+  <div class="aurora-stage" aria-hidden="true">
+    <div class="aurora-blob blob-1"></div>
+    <div class="aurora-blob blob-2"></div>
+    <div class="aurora-blob blob-3"></div>
+    <div class="aurora-blob blob-4"></div>
+    <div class="aurora-noise"></div>
   </div>
 
-  <main class="shell">
-    <!-- Minimalist initial boot state (never flashes ADMIN_TOKEN) -->
-    <section id="boot-view" class="gate-view" aria-live="polite">
-      <div class="boot-pill liquid-glass">
-        <span class="brand-jewel" aria-hidden="true"></span>
-        <span class="boot-text">正在打开文件箱</span>
+  <!-- Minimalist Boot Pill -->
+  <section id="boot-view" class="gate-screen" aria-live="polite">
+    <div class="boot-pill lg-panel">
+      <span class="pulse-dot" aria-hidden="true"></span>
+      <span>正在连接 ClawDrop</span>
+    </div>
+  </section>
+
+  <!-- Gate Screen -->
+  <section id="login-view" class="gate-screen" hidden aria-labelledby="login-title">
+    <div class="gate-card lg-panel">
+      <div class="gate-emblem" aria-hidden="true">
+        <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 19V7"/>
+          <path d="m8.5 12.5 5.5-5.5 5.5 5.5"/>
+          <path d="M6 21.5h16"/>
+        </svg>
       </div>
-    </section>
+      <h1 id="login-title">ClawDrop</h1>
+      <p id="login-copy" class="gate-copy">私人空间文件快传，一丢即达。</p>
 
-    <!-- Gate view: Single-layer Liquid Glass Card -->
-    <section id="login-view" class="gate-view" hidden aria-labelledby="login-title">
-      <div class="gate-card liquid-glass">
-        <div class="brand">
-          <span class="brand-jewel" aria-hidden="true"></span>
-          <span class="brand-name">ClawDrop</span>
-        </div>
-        <h1 id="login-title">私有文件箱</h1>
-        <p id="login-copy" class="gate-copy">轻快传输小文件，跨设备随取随用。</p>
-
-        <div id="sso-gate" class="sso-gate" hidden>
-          <button id="sso-primary" class="btn btn-primary btn-island" type="button">
-            <span class="btn-label">使用 dkz12345 账号登录</span>
-            <span class="btn-orb" aria-hidden="true">
-              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M4.5 11.5 11.5 4.5"/>
-                <path d="M6 4.5h5.5V10"/>
-              </svg>
-            </span>
-          </button>
-          <button id="sso-secondary" class="btn btn-ghost btn-block" type="button" hidden>重试</button>
-        </div>
-
-        <form id="login-form" class="token-form" hidden>
-          <input class="visually-hidden" type="text" name="username" value="admin" autocomplete="username" tabindex="-1" aria-hidden="true" hidden>
-          <label class="field-label" for="admin-token">管理密钥 (ADMIN_TOKEN)</label>
-          <div class="token-row">
-            <input id="admin-token" name="token" type="password" autocomplete="current-password" required placeholder="输入管理密钥">
-            <button class="btn btn-primary" type="submit">进入</button>
-          </div>
-          <p class="field-hint">仅保存在当前浏览器本地。</p>
-          <p id="login-error" class="form-error" role="alert" hidden></p>
-        </form>
+      <div id="sso-gate" class="sso-gate" hidden>
+        <button id="sso-primary" class="btn btn-primary btn-hero" type="button">
+          <span class="btn-label">使用 dkz12345 账号进入</span>
+          <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 9h10"/>
+            <path d="m9.5 4.5 4.5 4.5-4.5 4.5"/>
+          </svg>
+        </button>
+        <button id="sso-secondary" class="btn btn-ghost btn-block" type="button" hidden>重试</button>
       </div>
-    </section>
 
-    <!-- Main Workspace -->
-    <section id="app-view" class="app-view" hidden aria-labelledby="app-heading">
-      <!-- Floating Liquid Glass Island Navbar -->
-      <header class="island-nav liquid-glass">
-        <div class="brand">
-          <span class="brand-jewel" aria-hidden="true"></span>
-          <span id="app-heading" class="brand-name">ClawDrop</span>
+      <form id="login-form" class="token-form" hidden>
+        <input class="visually-hidden" type="text" name="username" value="admin" autocomplete="username" tabindex="-1" aria-hidden="true" hidden>
+        <label class="field-label" for="admin-token">管理密钥 (ADMIN_TOKEN)</label>
+        <div class="token-row">
+          <input id="admin-token" name="token" type="password" autocomplete="current-password" required placeholder="输入管理密钥">
+          <button class="btn btn-primary" type="submit">进入</button>
         </div>
+        <p class="field-hint">仅保存在当前浏览器本地。</p>
+        <p id="login-error" class="form-error" role="alert" hidden></p>
+      </form>
+    </div>
+  </section>
 
-        <div class="nav-actions">
-          <button id="storage-trigger" class="storage-capsule" type="button" title="存储空间与清理">
-            <span class="storage-ring" aria-hidden="true">
-              <span id="storage-fill" class="storage-fill"></span>
-            </span>
-            <span id="storage-text" class="mono">0 B / 2 GB</span>
-          </button>
-          <span class="nav-sep" aria-hidden="true"></span>
-          <button id="theme-toggle" class="icon-btn" type="button" aria-label="切换明暗主题" title="切换明暗主题">
-            <svg class="icon-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="10" cy="10" r="3.2"/>
-              <path d="M10 2.75v1.5M10 15.75v1.5M2.75 10h1.5M15.75 10h1.5M4.87 4.87l1.06 1.06M14.07 14.07l1.06 1.06M15.13 4.87l-1.06 1.06M5.93 14.07l-1.06 1.06"/>
+  <!-- Main Spatial Studio Workspace -->
+  <div id="app-view" class="studio" hidden aria-labelledby="app-heading">
+    <!-- Left Floating Liquid Glass Drop Dock -->
+    <aside class="drop-dock lg-panel" aria-label="上传与空间控制">
+      <header class="dock-head">
+        <div class="brand">
+          <span class="brand-glyph" aria-hidden="true">
+            <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M9 13V4.5"/>
+              <path d="m5.5 8 3.5-3.5L12.5 8"/>
+              <path d="M4 14.5h10"/>
             </svg>
-            <svg class="icon-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          </span>
+          <span id="app-heading" class="brand-title">ClawDrop</span>
+        </div>
+        <div class="dock-tools">
+          <button id="theme-toggle" class="glass-icon" type="button" aria-label="切换明暗主题" title="切换明暗主题">
+            <svg class="icon-sun" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <circle cx="10" cy="10" r="3.2"/>
+              <path d="M10 2.5v1.6M10 15.9v1.6M2.5 10h1.6M15.9 10h1.6M4.7 4.7l1.1 1.1M14.2 14.2l1.1 1.1M15.3 4.7l-1.1 1.1M5.8 14.2l-1.1 1.1"/>
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M15.8 12.6A6.5 6.5 0 0 1 7.4 4.2a6.5 6.5 0 1 0 8.4 8.4Z"/>
             </svg>
           </button>
-          <button id="refresh-button" class="icon-btn" type="button" aria-label="刷新文件列表" title="刷新">
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <button id="refresh-button" class="glass-icon" type="button" aria-label="刷新" title="刷新">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M16.25 10a6.25 6.25 0 1 1-1.6-4.2"/>
               <path d="M16.25 3.75v2.9h-2.9"/>
             </svg>
           </button>
-          <button id="logout-button" class="icon-btn" type="button" aria-label="退出登录" title="退出登录">
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <button id="logout-button" class="glass-icon" type="button" aria-label="退出登录" title="退出登录">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M7.5 16.25H5a1.5 1.5 0 0 1-1.5-1.5V5.25a1.5 1.5 0 0 1 1.5-1.5h2.5"/>
               <path d="M13 13.25 16.25 10 13 6.75"/>
               <path d="M16.25 10H8.25"/>
@@ -106,139 +106,161 @@
         </div>
       </header>
 
-      <!-- Primary Stage: Single Pure Liquid Glass Drop Pane -->
-      <section class="drop-stage" aria-label="上传文件">
-        <form id="upload-form" class="dropzone liquid-glass" tabindex="0" role="button" aria-label="点击选择文件或拖拽至此上传">
-          <div class="dropzone-glow" aria-hidden="true"></div>
-          <input id="file-upload" name="file" type="file" multiple hidden>
-          <div class="dropzone-orb" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 15.5V4.5"/>
-              <path d="m7.5 9 4.5-4.5L16.5 9"/>
-              <path d="M4.5 15.5v2.25A1.75 1.75 0 0 0 6.25 19.5h11.5a1.75 1.75 0 0 0 1.75-1.75V15.5"/>
+      <!-- Sculptural Circular Drop Lens -->
+      <form id="upload-form" class="drop-chamber" tabindex="0" role="button" aria-label="点击选择文件或拖拽至此上传">
+        <div class="chamber-sheen" aria-hidden="true"></div>
+        <input id="file-upload" name="file" type="file" multiple hidden>
+
+        <div id="drop-lens" class="drop-lens" aria-hidden="true">
+          <svg class="lens-ring" viewBox="0 0 120 120">
+            <circle class="lens-track" cx="60" cy="60" r="52"/>
+            <circle id="lens-progress-arc" class="lens-arc" cx="60" cy="60" r="52"/>
+          </svg>
+          <div class="lens-core">
+            <svg id="lens-arrow" class="lens-arrow" viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14 20V7.5"/>
+              <path d="m8.5 13 5.5-5.5 5.5 5.5"/>
             </svg>
-          </div>
-          <div class="dropzone-copy">
-            <strong>拖入、选取，或直接粘贴</strong>
-            <span id="dropzone-hint">松手自动上传 · 单文件上限 100 MB · <kbd>⌘V</kbd> 粘贴截图与文本</span>
-          </div>
-        </form>
-
-        <!-- Paste plain text quick-save bar -->
-        <div id="paste-text-bar" class="glass-strip inline-bar" hidden>
-          <div class="inline-bar-copy">
-            <span class="pill-tag">剪贴板文本</span>
-            <span id="paste-text-preview" class="inline-bar-preview"></span>
-          </div>
-          <div class="inline-bar-actions">
-            <button id="paste-text-save" class="btn btn-primary btn-sm" type="button">存为 .txt</button>
-            <button id="paste-text-dismiss" class="btn btn-ghost btn-sm" type="button">取消</button>
+            <span id="lens-percent" class="lens-percent mono" hidden>0%</span>
           </div>
         </div>
 
-        <!-- Live Upload Queue -->
-        <div id="upload-queue" class="upload-queue" hidden aria-live="polite"></div>
+        <div class="chamber-copy">
+          <strong id="chamber-title">轻放文件于此</strong>
+          <span id="dropzone-hint">点击选取、随处拖入，或 <kbd>⌘V</kbd> 粘贴</span>
+        </div>
+      </form>
 
-        <!-- Live Download Bar -->
-        <div id="download-progress-wrap" class="glass-strip transfer-bar" hidden>
-          <div class="transfer-bar-head">
-            <span id="download-progress-title" class="transfer-name">正在下载…</span>
-            <div class="transfer-bar-right">
-              <span id="download-progress-percent" class="mono">0%</span>
-              <button id="download-cancel" class="icon-btn icon-btn-xs" type="button" aria-label="取消下载" title="取消下载">×</button>
-            </div>
-          </div>
-          <progress id="download-progress" class="visually-hidden" value="0" max="100"></progress>
-          <div class="liquid-track" aria-hidden="true">
-            <div id="download-progress-bar" class="liquid-fill active"></div>
-          </div>
-          <div class="transfer-bar-meta">
-            <span id="download-progress-detail" class="mono">0 B / 0 B</span>
-            <span id="download-progress-status" role="status">准备下载</span>
+      <!-- Paste plain text bar -->
+      <div id="paste-text-bar" class="dock-notice" hidden>
+        <div class="dock-notice-top">
+          <span class="pill-tag">剪贴板文本</span>
+          <button id="paste-text-dismiss" class="text-link" type="button">忽略</button>
+        </div>
+        <p id="paste-text-preview" class="dock-notice-text"></p>
+        <button id="paste-text-save" class="btn btn-primary btn-sm btn-block" type="button">存为 .txt 文件</button>
+      </div>
+
+      <!-- Compact Upload Queue inside Dock -->
+      <div id="upload-queue" class="upload-queue" hidden aria-live="polite"></div>
+
+      <!-- Compact Download Bar -->
+      <div id="download-progress-wrap" class="transfer-card" hidden>
+        <div class="transfer-head">
+          <span id="download-progress-title" class="transfer-name">正在下载…</span>
+          <div class="transfer-right">
+            <span id="download-progress-percent" class="mono">0%</span>
+            <button id="download-cancel" class="glass-icon glass-icon-xs" type="button" aria-label="取消下载">×</button>
           </div>
         </div>
-      </section>
+        <progress id="download-progress" class="visually-hidden" value="0" max="100"></progress>
+        <div class="liquid-track" aria-hidden="true">
+          <div id="download-progress-bar" class="liquid-fill active"></div>
+        </div>
+        <div class="transfer-meta">
+          <span id="download-progress-detail" class="mono">0 B / 0 B</span>
+          <span id="download-progress-status" role="status">准备下载</span>
+        </div>
+      </div>
 
-      <!-- Secondary Controls: Quiet Frosted Toolbar -->
-      <section class="utility-strip" aria-label="筛选与视图">
-        <div class="utility-left">
-          <div class="filter-rail" role="group" aria-label="按类型筛选">
-            <div id="filter-glider" class="filter-glider" aria-hidden="true"></div>
-            <button class="filter-tab active" type="button" data-filter="all" aria-pressed="true">全部</button>
-            <button class="filter-tab" type="button" data-filter="image" aria-pressed="false">图片</button>
-            <button class="filter-tab" type="button" data-filter="text" aria-pressed="false">文本</button>
-            <button class="filter-tab" type="button" data-filter="pdf" aria-pressed="false">PDF</button>
-            <button class="filter-tab" type="button" data-filter="media" aria-pressed="false">音视频</button>
-            <button class="filter-tab" type="button" data-filter="archive" aria-pressed="false">压缩包</button>
+      <!-- Bottom Storage Meter -->
+      <footer class="dock-foot">
+        <button id="storage-trigger" class="storage-card" type="button" title="查看空间与清理旧文件">
+          <div class="storage-head">
+            <span class="storage-label">存储空间</span>
+            <span id="storage-text" class="mono">0 B / 2 GB</span>
           </div>
+          <div class="liquid-track">
+            <div id="storage-fill" class="liquid-fill"></div>
+          </div>
+        </button>
+      </footer>
+    </aside>
+
+    <!-- Right Expansive Airy File Canvas -->
+    <main class="canvas-stage">
+      <header class="canvas-head">
+        <div class="canvas-title-group">
+          <h1 class="canvas-title">文件空间</h1>
+          <span id="file-count" class="canvas-count mono"></span>
         </div>
 
-        <div class="utility-right">
-          <label class="search-capsule" for="file-search">
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <div class="command-bar lg-panel">
+          <label class="cmd-search" for="file-search">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true">
               <circle cx="9" cy="9" r="5.2"/>
               <path d="m13.2 13.2 3.3 3.3"/>
             </svg>
             <input id="file-search" type="search" autocomplete="off" placeholder="搜索…">
           </label>
-
-          <button id="sort-trigger" class="glass-pill-btn" type="button" aria-haspopup="menu" aria-expanded="false">
+          <span class="cmd-sep" aria-hidden="true"></span>
+          <button id="sort-trigger" class="cmd-btn" type="button" aria-haspopup="menu" aria-expanded="false">
             <span id="sort-label">最新</span>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="m4.5 6.5 3.5 3.5 3.5-3.5"/>
             </svg>
           </button>
-
-          <div class="view-capsule" role="group" aria-label="切换视图">
-            <button id="view-list" class="icon-btn icon-btn-xs active" type="button" aria-label="列表视图" aria-pressed="true" title="列表视图">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
-                <path d="M4.5 6h11M4.5 10h11M4.5 14h11"/>
+          <span class="cmd-sep" aria-hidden="true"></span>
+          <div class="cmd-views" role="group" aria-label="切换视图">
+            <button id="view-grid" class="glass-icon glass-icon-xs active" type="button" aria-label="画廊视图" aria-pressed="true" title="画廊视图">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3.75" y="3.75" width="5" height="5" rx="1.4"/>
+                <rect x="11.25" y="3.75" width="5" height="5" rx="1.4"/>
+                <rect x="3.75" y="11.25" width="5" height="5" rx="1.4"/>
+                <rect x="11.25" y="11.25" width="5" height="5" rx="1.4"/>
               </svg>
             </button>
-            <button id="view-grid" class="icon-btn icon-btn-xs" type="button" aria-label="网格视图" aria-pressed="false" title="网格视图">
-              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true">
-                <rect x="4" y="4" width="4.75" height="4.75" rx="1.2"/>
-                <rect x="11.25" y="4" width="4.75" height="4.75" rx="1.2"/>
-                <rect x="4" y="11.25" width="4.75" height="4.75" rx="1.2"/>
-                <rect x="11.25" y="11.25" width="4.75" height="4.75" rx="1.2"/>
+            <button id="view-list" class="glass-icon glass-icon-xs" type="button" aria-label="列表视图" aria-pressed="false" title="列表视图">
+              <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" aria-hidden="true">
+                <path d="M4.25 6h11.5M4.25 10h11.5M4.25 14h11.5"/>
               </svg>
             </button>
           </div>
-          <span id="file-count" class="file-count mono"></span>
         </div>
+      </header>
+
+      <!-- Floating Segmented Type Filter -->
+      <nav class="filter-bar" aria-label="按类型筛选">
+        <div class="filter-rail lg-panel" role="group">
+          <div id="filter-glider" class="filter-glider" aria-hidden="true"></div>
+          <button class="filter-tab active" type="button" data-filter="all" aria-pressed="true">全部</button>
+          <button class="filter-tab" type="button" data-filter="image" aria-pressed="false">图片</button>
+          <button class="filter-tab" type="button" data-filter="text" aria-pressed="false">文本</button>
+          <button class="filter-tab" type="button" data-filter="pdf" aria-pressed="false">PDF</button>
+          <button class="filter-tab" type="button" data-filter="media" aria-pressed="false">音视频</button>
+          <button class="filter-tab" type="button" data-filter="archive" aria-pressed="false">压缩包</button>
+        </div>
+      </nav>
+
+      <div id="status-message" class="status-banner lg-panel" role="status" hidden></div>
+
+      <!-- Airy File Gallery / Stream -->
+      <section class="gallery-wrap" aria-live="polite">
+        <div id="file-list" class="file-stage" data-view="grid"></div>
       </section>
+    </main>
+  </div>
 
-      <div id="status-message" class="status-banner glass-strip" role="status" hidden></div>
-
-      <!-- Files Stage -->
-      <section class="files-region" aria-live="polite">
-        <div id="file-list" class="file-list" data-view="list"></div>
-      </section>
-    </section>
-  </main>
-
-  <!-- Full-window Frosted Drag Veil -->
+  <!-- Full-window Liquid Drag Veil -->
   <div id="drag-overlay" class="drag-overlay" hidden aria-hidden="true">
-    <div class="drag-halo">
-      <div class="drag-ring"></div>
-      <div class="drag-card liquid-glass">
-        <div class="dropzone-orb large">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 15.5V4.5"/>
-            <path d="m7.5 9 4.5-4.5L16.5 9"/>
-            <path d="M4.5 15.5v2.25A1.75 1.75 0 0 0 6.25 19.5h11.5a1.75 1.75 0 0 0 1.75-1.75V15.5"/>
-          </svg>
-        </div>
-        <strong>松开立即上传</strong>
-        <span>支持同时拖入多个文件</span>
+    <div class="drag-sheet lg-panel">
+      <div class="drag-pulse" aria-hidden="true"></div>
+      <div class="gate-emblem">
+        <svg viewBox="0 0 28 28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 19V7"/>
+          <path d="m8.5 12.5 5.5-5.5 5.5 5.5"/>
+          <path d="M6 21.5h16"/>
+        </svg>
       </div>
+      <strong>松开即可传入空间</strong>
+      <span>支持多文件同时队列上传</span>
     </div>
   </div>
 
-  <!-- Floating Glass Batch Island -->
-  <div id="batch-bar" class="batch-island liquid-glass" hidden role="region" aria-label="批量操作">
+  <!-- Floating Batch Capsule -->
+  <div id="batch-bar" class="batch-island lg-panel" hidden role="region" aria-label="批量操作">
     <span id="batch-count" class="batch-count">已选 0 项</span>
-    <span class="nav-sep" aria-hidden="true"></span>
+    <span class="cmd-sep" aria-hidden="true"></span>
     <div class="batch-actions">
       <button id="batch-select-all" class="btn btn-ghost btn-sm" type="button">全选</button>
       <button id="batch-delete" class="btn btn-danger btn-sm" type="button">删除所选</button>
@@ -246,24 +268,23 @@
     </div>
   </div>
 
-  <!-- Custom Glass Sort Menu -->
-  <div id="sort-menu" class="popover-menu liquid-glass" hidden role="menu">
+  <!-- Popover Menus -->
+  <div id="sort-menu" class="popover-menu lg-panel" hidden role="menu">
     <button class="menu-item" type="button" data-sort="newest" role="menuitem">最新上传</button>
     <button class="menu-item" type="button" data-sort="oldest" role="menuitem">最早上传</button>
-    <button class="menu-item" type="button" data-sort="largest" role="menuitem">体积从大到小</button>
-    <button class="menu-item" type="button" data-sort="smallest" role="menuitem">体积从小到大</button>
-    <button class="menu-item" type="button" data-sort="name" role="menuitem">名称 A-Z</button>
+    <button class="menu-item" type="button" data-sort="largest" role="menuitem">体积最大</button>
+    <button class="menu-item" type="button" data-sort="smallest" role="menuitem">体积最小</button>
+    <button class="menu-item" type="button" data-sort="name" role="menuitem">按名称 A-Z</button>
   </div>
 
-  <!-- Row Overflow Glass Menu (⋯) -->
-  <div id="row-menu" class="popover-menu liquid-glass" hidden role="menu">
+  <div id="row-menu" class="popover-menu lg-panel" hidden role="menu">
     <button class="menu-item" type="button" data-menu="share" role="menuitem">管理分享链接</button>
     <button class="menu-item" type="button" data-menu="rename" role="menuitem">重命名</button>
     <div class="menu-divider" role="separator"></div>
     <button class="menu-item menu-item-danger" type="button" data-menu="delete" role="menuitem">删除文件</button>
   </div>
 
-  <!-- Preview Dialog -->
+  <!-- Lightbox Preview Dialog -->
   <dialog id="preview-dialog" class="modal modal-wide" aria-labelledby="preview-title">
     <header class="modal-head">
       <div class="modal-head-text">
@@ -272,22 +293,22 @@
       </div>
       <div class="modal-head-actions">
         <button id="preview-copy" class="btn btn-secondary btn-sm" type="button" hidden>复制内容</button>
-        <button id="preview-share" class="btn btn-secondary btn-sm" type="button">一键分享</button>
+        <button id="preview-share" class="btn btn-secondary btn-sm" type="button">一键快传</button>
         <button id="preview-download" class="btn btn-primary btn-sm" type="button">下载</button>
-        <button id="preview-close" class="icon-btn icon-btn-xs" type="button" aria-label="关闭预览">×</button>
+        <button id="preview-close" class="glass-icon glass-icon-xs" type="button" aria-label="关闭预览">×</button>
       </div>
     </header>
     <div id="preview-body" class="preview-body"></div>
   </dialog>
 
-  <!-- Quick Share QR Dialog -->
+  <!-- AirDrop-style Quick Share QR Sheet -->
   <dialog id="quick-share-dialog" class="modal modal-compact" aria-labelledby="quick-share-title">
     <header class="modal-head">
       <div class="modal-head-text">
-        <h2 id="quick-share-title">扫码或发送链接</h2>
+        <h2 id="quick-share-title">手机扫码即收</h2>
         <p id="quick-share-meta" class="modal-meta"></p>
       </div>
-      <button id="quick-share-close" class="icon-btn icon-btn-xs" type="button" aria-label="关闭">×</button>
+      <button id="quick-share-close" class="glass-icon glass-icon-xs" type="button" aria-label="关闭">×</button>
     </header>
     <div class="quick-share-body">
       <div id="quick-share-qr" class="qr-frame"></div>
@@ -302,14 +323,14 @@
     </div>
   </dialog>
 
-  <!-- Share Management Dialog -->
+  <!-- Share Manager Dialog -->
   <dialog id="share-dialog" class="modal" aria-labelledby="share-title">
     <header class="modal-head">
       <div class="modal-head-text">
         <h2 id="share-title">分享管理</h2>
         <p id="share-meta" class="modal-meta mono"></p>
       </div>
-      <button id="share-close" class="icon-btn icon-btn-xs" type="button" aria-label="关闭分享管理">×</button>
+      <button id="share-close" class="glass-icon glass-icon-xs" type="button" aria-label="关闭分享管理">×</button>
     </header>
     <div class="modal-body">
       <form id="share-form" class="share-form">
@@ -357,7 +378,7 @@
       <div class="modal-head-text">
         <h2 id="rename-title">重命名文件</h2>
       </div>
-      <button id="rename-close" class="icon-btn icon-btn-xs" type="button" aria-label="关闭">×</button>
+      <button id="rename-close" class="glass-icon glass-icon-xs" type="button" aria-label="关闭">×</button>
     </header>
     <form id="rename-form" class="modal-body">
       <label class="field">
@@ -379,13 +400,13 @@
         <h2 id="cleanup-title">存储空间与清理</h2>
         <p id="cleanup-summary" class="modal-meta mono"></p>
       </div>
-      <button id="cleanup-close" class="icon-btn icon-btn-xs" type="button" aria-label="关闭">×</button>
+      <button id="cleanup-close" class="glass-icon glass-icon-xs" type="button" aria-label="关闭">×</button>
     </header>
     <div class="modal-body">
       <div class="liquid-track tall">
         <div id="cleanup-storage-fill" class="liquid-fill"></div>
       </div>
-      <p class="modal-note">清理超过指定天数的旧文件，并自动失效对应的临时分享链接。</p>
+      <p class="modal-note">清理早于指定天数的旧文件，同时自动失效其临时分享链接。</p>
       <div class="cleanup-controls">
         <label class="field">
           <span>清理早于（天）</span>
@@ -401,7 +422,7 @@
     </div>
   </dialog>
 
-  <div id="toast" class="toast liquid-glass" role="status" hidden></div>
+  <div id="toast" class="toast lg-panel" role="status" hidden></div>
   <script type="module" src="/app.js"></script>
 </body>
 </html>
