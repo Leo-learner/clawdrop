@@ -4,7 +4,15 @@ import { createQrSvg } from '/vendor/qr.js';
 const TOKEN_KEY = 'clawdrop.ADMIN_TOKEN';
 const VIEW_KEY = 'clawdrop.VIEW_MODE';
 const SORT_KEY = 'clawdrop.SORT_MODE';
+const THEME_KEY = 'clawdrop.THEME';
 const NATIVE_DOWNLOAD_THRESHOLD_BYTES = 16 * 1024 * 1024;
+const SORT_LABELS = {
+  newest: '最新',
+  oldest: '最早',
+  largest: '最大',
+  smallest: '最小',
+  name: '名称'
+};
 
 // Views & gate
 const bootView = document.querySelector('#boot-view');
@@ -14,6 +22,7 @@ const loginTitle = document.querySelector('#login-title');
 const loginCopy = document.querySelector('#login-copy');
 const ssoGate = document.querySelector('#sso-gate');
 const ssoPrimary = document.querySelector('#sso-primary');
+const ssoPrimaryLabel = ssoPrimary.querySelector('.btn-label');
 const ssoSecondary = document.querySelector('#sso-secondary');
 const loginForm = document.querySelector('#login-form');
 const tokenInput = document.querySelector('#admin-token');
@@ -23,6 +32,7 @@ const loginError = document.querySelector('#login-error');
 const storageTrigger = document.querySelector('#storage-trigger');
 const storageText = document.querySelector('#storage-text');
 const storageFill = document.querySelector('#storage-fill');
+const themeToggleBtn = document.querySelector('#theme-toggle');
 
 // Dropzone, paste & transfers
 const uploadForm = document.querySelector('#upload-form');
@@ -38,15 +48,20 @@ const downloadProgressWrap = document.querySelector('#download-progress-wrap');
 const downloadProgressTitle = document.querySelector('#download-progress-title');
 const downloadProgressPercent = document.querySelector('#download-progress-percent');
 const downloadProgress = document.querySelector('#download-progress');
+const downloadProgressBar = document.querySelector('#download-progress-bar');
 const downloadProgressDetail = document.querySelector('#download-progress-detail');
 const downloadProgressStatus = document.querySelector('#download-progress-status');
 const downloadCancelBtn = document.querySelector('#download-cancel');
 
 // Utility strip & files
 const fileSearch = document.querySelector('#file-search');
+const filterGlider = document.querySelector('#filter-glider');
 const filterTabs = [...document.querySelectorAll('.filter-tab')];
 const fileCount = document.querySelector('#file-count');
-const fileSort = document.querySelector('#file-sort');
+const sortTrigger = document.querySelector('#sort-trigger');
+const sortLabel = document.querySelector('#sort-label');
+const sortMenu = document.querySelector('#sort-menu');
+const sortItems = [...sortMenu.querySelectorAll('[data-sort]')];
 const viewListBtn = document.querySelector('#view-list');
 const viewGridBtn = document.querySelector('#view-grid');
 const statusMessage = document.querySelector('#status-message');
@@ -196,6 +211,7 @@ function closeOpenDialogs() {
     if (dialog.open) dialog.close();
   }
   hideRowMenu();
+  hideSortMenu();
 }
 
 function showBoot() {
@@ -262,7 +278,8 @@ function showSsoGate(state) {
   const cfg = states[state] || states.offline;
   loginTitle.textContent = cfg.title;
   loginCopy.textContent = cfg.copy;
-  ssoPrimary.textContent = cfg.primary;
+  if (ssoPrimaryLabel) ssoPrimaryLabel.textContent = cfg.primary;
+  else ssoPrimary.textContent = cfg.primary;
   ssoPrimary.dataset.state = state;
   ssoSecondary.hidden = !cfg.secondary;
   ssoSecondary.textContent = cfg.secondary;
@@ -272,6 +289,7 @@ function showApp() {
   bootView.hidden = true;
   loginView.hidden = true;
   appView.hidden = false;
+  requestAnimationFrame(positionFilterGlider);
 }
 
 function denied(status, code) {
@@ -494,13 +512,22 @@ function renderFiles() {
       ? '换个关键词或切换筛选试试。'
       : '拖入文件、点击上方投放区，或按 ⌘V 粘贴截图即可开始。';
     empty.append(title, detail);
-    fileList.append(empty);
+    if (viewMode === 'list') {
+      const inner = document.createElement('div');
+      inner.className = 'file-list-inner';
+      inner.append(empty);
+      fileList.append(inner);
+    } else {
+      fileList.append(empty);
+    }
     updateBatchBar();
     return;
   }
 
   const fragment = document.createDocumentFragment();
+  let idx = 0;
   for (const file of files) {
+    const staggerIdx = Math.min(idx++, 12);
     const isSelected = selectedIds.has(file.id);
     const dlBtn = makeIconButton(ICONS.download, `下载 ${file.originalName}`, () => downloadFile(file));
     dlBtn.disabled = file.id === activeDownloadFileId;
@@ -540,7 +567,11 @@ function renderFiles() {
       const card = document.createElement('article');
       card.className = `file-card${isSelected ? ' selected' : ''}`;
       card.dataset.fileId = file.id;
+      card.style.setProperty('--i', String(staggerIdx));
       checkbox.className = 'file-card-check';
+
+      const inner = document.createElement('div');
+      inner.className = 'file-card-inner';
 
       const previewBox = document.createElement('div');
       previewBox.className = 'file-card-preview';
@@ -558,12 +589,14 @@ function renderFiles() {
       footer.append(meta, actions);
 
       body.append(nameBtn, footer);
-      card.append(checkbox, previewBox, body);
+      inner.append(previewBox, body);
+      card.append(checkbox, inner);
       fragment.append(card);
     } else {
       const row = document.createElement('article');
       row.className = `file-row${isSelected ? ' selected' : ''}`;
       row.dataset.fileId = file.id;
+      row.style.setProperty('--i', String(staggerIdx));
       checkbox.className = 'file-check';
 
       const thumb = document.createElement('div');
@@ -591,7 +624,14 @@ function renderFiles() {
       fragment.append(row);
     }
   }
-  fileList.append(fragment);
+  if (viewMode === 'list') {
+    const inner = document.createElement('div');
+    inner.className = 'file-list-inner';
+    inner.append(fragment);
+    fileList.append(inner);
+  } else {
+    fileList.append(fragment);
+  }
   updateBatchBar();
 }
 
@@ -661,7 +701,7 @@ function renderUploadQueue() {
   const fragment = document.createDocumentFragment();
   for (const item of uploadQueue) {
     const row = document.createElement('div');
-    row.className = `queue-item${item.status === 'error' ? ' error' : ''}`;
+    row.className = `glass-strip queue-item${item.status === 'error' ? ' error' : ''}`;
 
     const head = document.createElement('div');
     head.className = 'queue-item-head';
@@ -681,7 +721,7 @@ function renderUploadQueue() {
     if (item.status === 'uploading' || item.status === 'queued') {
       const cancelBtn = document.createElement('button');
       cancelBtn.type = 'button';
-      cancelBtn.className = 'icon-btn icon-btn-sm';
+      cancelBtn.className = 'icon-btn icon-btn-xs';
       cancelBtn.setAttribute('aria-label', `取消上传 ${item.file.name}`);
       cancelBtn.textContent = '×';
       cancelBtn.addEventListener('click', () => cancelUploadItem(item.id));
@@ -689,10 +729,13 @@ function renderUploadQueue() {
     }
     head.append(name, right);
 
-    const bar = document.createElement('progress');
-    bar.max = 100;
-    bar.value = item.percent;
-    row.append(head, bar);
+    const track = document.createElement('div');
+    track.className = 'liquid-track';
+    const fill = document.createElement('div');
+    fill.className = `liquid-fill${item.status === 'uploading' ? ' active' : ''}`;
+    fill.style.width = `${item.percent}%`;
+    track.append(fill);
+    row.append(head, track);
     fragment.append(row);
   }
   uploadQueueEl.replaceChildren(fragment);
@@ -903,10 +946,18 @@ function setDownloadProgress({ fileName, receivedBytes = 0, totalBytes = 0, stat
   if (Number.isFinite(totalBytes) && totalBytes > 0) {
     const pct = Math.max(0, Math.min(100, Math.round((receivedBytes / totalBytes) * 100)));
     downloadProgress.value = pct;
+    if (downloadProgressBar) {
+      downloadProgressBar.style.width = `${pct}%`;
+      downloadProgressBar.classList.toggle('active', pct < 100 && !isError);
+    }
     downloadProgressPercent.textContent = `${pct}%`;
     downloadProgressDetail.textContent = `${formatBytes(receivedBytes)} / ${formatBytes(totalBytes)}`;
   } else {
     downloadProgress.removeAttribute('value');
+    if (downloadProgressBar) {
+      downloadProgressBar.style.width = '36%';
+      downloadProgressBar.classList.toggle('active', !isError);
+    }
     downloadProgressPercent.textContent = '进行中';
     downloadProgressDetail.textContent = formatBytes(receivedBytes);
   }
@@ -919,6 +970,7 @@ function resetDownloadProgress(delayMs = 0) {
   const reset = () => {
     downloadProgressWrap.hidden = true;
     downloadProgress.value = 0;
+    if (downloadProgressBar) downloadProgressBar.style.width = '0%';
   };
   if (delayMs > 0) downloadHideTimer = setTimeout(reset, delayMs);
   else reset();
@@ -1353,6 +1405,67 @@ fileSearch.addEventListener('input', () => {
   renderFiles();
 });
 
+function positionFilterGlider() {
+  if (!filterGlider) return;
+  const active = filterTabs.find((t) => t.classList.contains('active'));
+  if (!active || active.offsetWidth === 0) return;
+  filterGlider.style.width = `${active.offsetWidth}px`;
+  filterGlider.style.transform = `translateX(${active.offsetLeft}px)`;
+  filterGlider.style.opacity = '1';
+}
+
+function hideSortMenu() {
+  sortMenu.hidden = true;
+  sortTrigger.setAttribute('aria-expanded', 'false');
+}
+
+function openSortMenu() {
+  if (!sortMenu.hidden) {
+    hideSortMenu();
+    return;
+  }
+  hideRowMenu();
+  sortMenu.hidden = false;
+  sortTrigger.setAttribute('aria-expanded', 'true');
+  const rect = sortTrigger.getBoundingClientRect();
+  const menuW = sortMenu.offsetWidth || 164;
+  const left = Math.max(10, Math.min(window.innerWidth - menuW - 10, rect.right - menuW));
+  sortMenu.style.left = `${left}px`;
+  sortMenu.style.top = `${rect.bottom + 8}px`;
+}
+
+function applySortMode(mode) {
+  sortMode = mode;
+  localStorage.setItem(SORT_KEY, mode);
+  sortLabel.textContent = SORT_LABELS[mode] || '最新';
+  for (const item of sortItems) {
+    item.classList.toggle('active', item.dataset.sort === mode);
+  }
+  renderFiles();
+}
+
+function initTheme() {
+  const saved = localStorage.getItem(THEME_KEY);
+  if (saved === 'light' || saved === 'dark') {
+    document.documentElement.dataset.theme = saved;
+  }
+}
+
+themeToggleBtn.addEventListener('click', () => {
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  const current = document.documentElement.dataset.theme || (prefersDark ? 'dark' : 'light');
+  const next = current === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem(THEME_KEY, next);
+});
+
+// Cursor-tracking specular light on the hero dropzone
+uploadForm.addEventListener('pointermove', (e) => {
+  const rect = uploadForm.getBoundingClientRect();
+  uploadForm.style.setProperty('--mx', `${e.clientX - rect.left}px`);
+  uploadForm.style.setProperty('--my', `${e.clientY - rect.top}px`);
+});
+
 for (const tab of filterTabs) {
   tab.addEventListener('click', () => {
     activeFilter = tab.dataset.filter;
@@ -1361,15 +1474,22 @@ for (const tab of filterTabs) {
       item.classList.toggle('active', active);
       item.setAttribute('aria-pressed', String(active));
     }
+    positionFilterGlider();
     renderFiles();
   });
 }
 
-fileSort.value = sortMode;
-fileSort.addEventListener('change', () => {
-  sortMode = fileSort.value;
-  localStorage.setItem(SORT_KEY, sortMode);
-  renderFiles();
+window.addEventListener('resize', positionFilterGlider);
+
+sortTrigger.addEventListener('click', (e) => {
+  e.stopPropagation();
+  openSortMenu();
+});
+sortMenu.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-sort]');
+  if (!btn) return;
+  hideSortMenu();
+  applySortMode(btn.dataset.sort);
 });
 
 function setViewMode(mode) {
@@ -1414,8 +1534,12 @@ rowMenu.addEventListener('click', (e) => {
 });
 document.addEventListener('click', (e) => {
   if (!rowMenu.hidden && !rowMenu.contains(e.target)) hideRowMenu();
+  if (!sortMenu.hidden && !sortMenu.contains(e.target) && !sortTrigger.contains(e.target)) hideSortMenu();
 });
-window.addEventListener('scroll', hideRowMenu, true);
+window.addEventListener('scroll', () => {
+  hideRowMenu();
+  hideSortMenu();
+}, true);
 
 // Preview modal buttons
 previewCopyBtn.addEventListener('click', async () => {
@@ -1619,6 +1743,8 @@ ssoSecondary.addEventListener('click', () => authClient?.signIn(location.href));
 // ============================================================================
 // Boot Sequence
 // ============================================================================
+initTheme();
+applySortMode(sortMode);
 setViewMode(viewMode);
 showBoot();
 

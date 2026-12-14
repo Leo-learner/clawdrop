@@ -678,13 +678,17 @@ async function sendSharePage(res, { statusCode, title, message, share = null, fi
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#F8F7F4" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#141413" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F3F2EE" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0C0E" media="(prefers-color-scheme: dark)">
   <title>${escapeHtml(title)} · ClawDrop</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/share.css">
 </head>
 <body>
+  <div class="ambient-canvas" aria-hidden="true">
+    <div class="ambient-orb orb-a"></div>
+    <div class="ambient-orb orb-b"></div>
+  </div>
   <main class="share-shell">
     <header class="share-topbar">
       <div class="share-brand">
@@ -693,13 +697,15 @@ async function sendSharePage(res, { statusCode, title, message, share = null, fi
       </div>
       <span class="share-badge">临时分享</span>
     </header>
-    <article class="share-card">
-      <h1 class="share-title">${escapeHtml(title)}</h1>
-      ${active ? metaPills : `<p class="share-message">${escapeHtml(message)}</p>`}
-      ${previewBlock}
-      <div class="share-actions">${action}</div>
-      <p class="share-footnote">仅包含当前分享文件，不暴露其他文件与管理权限。</p>
-    </article>
+    <div class="share-bezel">
+      <article class="share-card">
+        <h1 class="share-title">${escapeHtml(title)}</h1>
+        ${active ? metaPills : `<p class="share-message">${escapeHtml(message)}</p>`}
+        ${previewBlock}
+        <div class="share-actions">${action}</div>
+        <p class="share-footnote">仅包含当前分享文件，不暴露其他文件与管理权限。</p>
+      </article>
+    </div>
   </main>
   <script type="module" src="/share.js"></script>
 </body>
