@@ -19,16 +19,16 @@ const PROJECT_ROOT = __dirname;
 const HOST = process.env.HOST || '0.0.0.0';
 const PORT = Number.parseInt(process.env.PORT || '3010', 10);
 const UPLOAD_TOKEN = process.env.UPLOAD_TOKEN || '';
-// Shared dkz12345 Clerk sign-in (public values only, no Clerk secret key). When
-// configured, the browser admin is the owner's Clerk account and ADMIN_TOKEN is
+// Shared dkz12345 unified SSO sign-in (dkz-auth, public key only). When
+// configured, the browser admin is the owner's unified account and ADMIN_TOKEN is
 // ignored; UPLOAD_TOKEN keeps working for scripts.
-const CLERK_PUBLISHABLE_KEY = process.env.CLERK_PUBLISHABLE_KEY?.trim() || '';
-const CLERK_JWT_KEY = process.env.CLERK_JWT_KEY_FILE
-  ? fs.readFileSync(process.env.CLERK_JWT_KEY_FILE, 'utf8')
-  : (process.env.CLERK_JWT_KEY || '').replace(/\\n/g, '\n');
-const OWNER_CLERK_USER_ID = process.env.OWNER_CLERK_USER_ID?.trim() || '';
-const CLERK_ENABLED = Boolean(CLERK_PUBLISHABLE_KEY || CLERK_JWT_KEY || OWNER_CLERK_USER_ID);
-const ADMIN_TOKEN = CLERK_ENABLED ? '' : process.env.ADMIN_TOKEN || '';
+const AUTH_ISSUER = (process.env.DKZ_AUTH_ISSUER?.trim() || 'https://accounts.dkz12345.com').replace(/\/+$/, '');
+const AUTH_JWT_KEY = process.env.DKZ_AUTH_JWT_KEY_FILE
+  ? fs.readFileSync(process.env.DKZ_AUTH_JWT_KEY_FILE, 'utf8')
+  : (process.env.DKZ_AUTH_JWT_KEY || '').replace(/\\n/g, '\n');
+const OWNER_USER_ID = process.env.OWNER_USER_ID?.trim() || '';
+const SSO_ENABLED = Boolean(AUTH_JWT_KEY || OWNER_USER_ID);
+const ADMIN_TOKEN = SSO_ENABLED ? '' : process.env.ADMIN_TOKEN || '';
 const DEFAULT_UPLOAD_TOKEN = 'change-me-upload-token';
 const DEFAULT_ADMIN_TOKEN = 'change-me-admin-token';
 const parsedMaxFileSize = Number.parseFloat(process.env.MAX_FILE_SIZE_MB || '200');
@@ -122,11 +122,11 @@ function validateToken(name, value, defaultValue) {
 }
 
 validateToken('UPLOAD_TOKEN', UPLOAD_TOKEN, DEFAULT_UPLOAD_TOKEN);
-if (CLERK_ENABLED) {
-  if (!CLERK_PUBLISHABLE_KEY || !CLERK_JWT_KEY || !OWNER_CLERK_USER_ID.startsWith('user_') || !PUBLIC_BASE_URL) {
-    throw new Error('[security] CLERK_PUBLISHABLE_KEY, CLERK_JWT_KEY(_FILE), OWNER_CLERK_USER_ID and PUBLIC_BASE_URL must be set together.');
+if (SSO_ENABLED) {
+  if (!AUTH_JWT_KEY || !OWNER_USER_ID || !PUBLIC_BASE_URL) {
+    throw new Error('[security] DKZ_AUTH_JWT_KEY(_FILE), OWNER_USER_ID and PUBLIC_BASE_URL must be set together.');
   }
-  if (process.env.ADMIN_TOKEN) console.warn('[security] Clerk sign-in is enabled; ADMIN_TOKEN is ignored.');
+  if (process.env.ADMIN_TOKEN) console.warn('[security] Unified SSO sign-in is enabled; ADMIN_TOKEN is ignored.');
 } else {
   validateToken('ADMIN_TOKEN', ADMIN_TOKEN, DEFAULT_ADMIN_TOKEN);
 }
@@ -154,28 +154,26 @@ function tokenGuard(expectedToken) {
 const requireUploadToken = tokenGuard(UPLOAD_TOKEN);
 const requireAdminToken = tokenGuard(ADMIN_TOKEN);
 
-// clerk-gate is an ES module; load it once and fail fast on a bad key.
-const clerkGate = CLERK_ENABLED
-  ? import('./lib/clerk-gate/clerk-gate.js').then(({ createClerkGate }) => createClerkGate({
-    publishableKey: CLERK_PUBLISHABLE_KEY,
-    jwtKey: CLERK_JWT_KEY,
-    authorizedParties: [new URL(PUBLIC_BASE_URL).origin]
+// dkz-gate is an ES module; load it once and fail fast on a bad key.
+const authGate = SSO_ENABLED
+  ? import('./lib/dkz-gate/dkz-gate.js').then(({ createAuthGate }) => createAuthGate({
+    jwtKey: AUTH_JWT_KEY,
+    siteOrigin: new URL(PUBLIC_BASE_URL).origin,
+    issuer: AUTH_ISSUER
   }))
   : null;
-clerkGate?.catch((error) => {
-  console.error(`[security] Clerk sign-in could not start: ${error.message}`);
+authGate?.catch((error) => {
+  console.error(`[security] Unified SSO sign-in could not start: ${error.message}`);
   process.exit(1);
 });
 
-// Admin requests: the owner's Clerk session token, or ADMIN_TOKEN without Clerk.
-// Only the Bearer header counts: the __session cookie rides along on every
-// request to this origin, so accepting it would invite CSRF.
+// Admin requests: the owner's unified SSO session token (Bearer only for CSRF safety), or ADMIN_TOKEN.
 function requireAdmin(req, res, next) {
-  if (!clerkGate) return requireAdminToken(req, res, next);
-  clerkGate
+  if (!authGate) return requireAdminToken(req, res, next);
+  authGate
     .then((gate) => gate.requireOwner(
       { authorization: req.get('authorization') },
-      { ownerUserId: OWNER_CLERK_USER_ID, site: 'clawdrop' }
+      { ownerUserId: OWNER_USER_ID, site: 'clawdrop', bearerOnly: true }
     ))
     .then((result) => {
       if (result.ok) return next();
@@ -506,7 +504,7 @@ function requireDownloadAccess(req, res, next) {
   const match = /^Bearer\s+(.+)$/i.exec(req.get('authorization') || '');
   if (match && tokensMatch(match[1], ADMIN_TOKEN)) return next();
   if (req.method === 'GET' && redeemDownloadTicket(req)) return next();
-  if (clerkGate && match) return requireAdmin(req, res, next);
+  if (authGate && match) return requireAdmin(req, res, next);
   return res.status(401).json({ ok: false, error: 'Unauthorized' });
 }
 
@@ -785,13 +783,9 @@ async function handleUpload(req, res, next) {
 
 const app = express();
 app.disable('x-powered-by');
-// Clerk's script and API, plus Clerk Protect (bot checks) with its worker.
-const CLERK_SOURCES = CLERK_ENABLED ? ' https://clerk.dkz12345.com https://*.protect.clerk.com' : '';
-const CONTENT_SECURITY_POLICY = "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' blob: data:; style-src 'self'"
-  + `; frame-src blob:${CLERK_ENABLED ? ' https://*.protect.clerk.com' : ''}`
-  + `; script-src 'self'${CLERK_SOURCES}`
-  + `; connect-src 'self'${CLERK_ENABLED ? ' https://clerk.dkz12345.com https://*.protect.clerk.com:*' : ''}`
-  + (CLERK_ENABLED ? "; worker-src 'self' blob:" : '');
+// Allow CORS token fetch to the self-hosted unified auth portal when SSO is enabled.
+const CONTENT_SECURITY_POLICY = "default-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; img-src 'self' blob: data:; style-src 'self'; frame-src blob:; script-src 'self'"
+  + `; connect-src 'self'${SSO_ENABLED ? ` ${AUTH_ISSUER}` : ''}`;
 app.use((_req, res, next) => {
   res.set({
     'Content-Security-Policy': CONTENT_SECURITY_POLICY,
@@ -820,7 +814,8 @@ app.get('/api/config', (_req, res) => {
     ok: true,
     maxFileSizeMb: MAX_FILE_SIZE_MB,
     downloadRateLimitKb: DOWNLOAD_RATE_LIMIT_KB,
-    signIn: CLERK_ENABLED ? 'clerk' : 'token'
+    signIn: SSO_ENABLED ? 'sso' : 'token',
+    ...(SSO_ENABLED ? { authUrl: AUTH_ISSUER } : {})
   });
 });
 

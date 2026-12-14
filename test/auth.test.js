@@ -1,6 +1,6 @@
 'use strict';
 
-// Clerk sign-in mode: the browser admin is the owner's dkz12345 Clerk account.
+// Unified SSO sign-in mode: the browser admin is the owner's dkz12345 unified account.
 // Session tokens are signed locally with a throwaway key (no network).
 const assert = require('node:assert/strict');
 const { spawn } = require('node:child_process');
@@ -13,10 +13,9 @@ const { after, before, describe, test } = require('node:test');
 const ROOT = path.resolve(__dirname, '..');
 const UPLOAD_TOKEN = 'test-upload-token-with-at-least-32-characters';
 const ADMIN_TOKEN = 'test-admin-token-with-at-least-32-characters';
-const OWNER = 'user_owner';
+const OWNER = 'usr_owner';
 
 let signer;
-let publishableKey;
 let baseUrl;
 let child;
 let root;
@@ -56,7 +55,7 @@ async function waitForServer(url, processHandle) {
 }
 
 function session(claims = {}) {
-  return signer.token({ sub: OWNER, azp: baseUrl, fva: [0, 0], ...claims });
+  return signer.token({ sub: OWNER, azp: baseUrl, auth_time: Math.floor(Date.now() / 1000), ...claims });
 }
 
 function bearer(token) {
@@ -65,23 +64,22 @@ function bearer(token) {
 
 async function uploadWith(token) {
   const form = new FormData();
-  form.append('file', new Blob(['hello clerk']), 'hello.txt');
+  form.append('file', new Blob(['hello sso']), 'hello.txt');
   return fetch(`${baseUrl}/api/upload`, { method: 'POST', headers: bearer(token), body: form });
 }
 
 before(async () => {
-  ({ createTestSigner: signer, TEST_PUBLISHABLE_KEY: publishableKey } = await import('../lib/clerk-gate/test-signer.js'));
+  ({ createTestSigner: signer } = await import('../lib/dkz-gate/test-signer.js'));
   signer = signer();
-  root = await fs.mkdtemp(path.join(os.tmpdir(), 'clawdrop-clerk-test-'));
+  root = await fs.mkdtemp(path.join(os.tmpdir(), 'clawdrop-sso-test-'));
   const port = await getFreePort();
   baseUrl = `http://127.0.0.1:${port}`;
   child = startServer({
     PORT: String(port),
     UPLOAD_TOKEN,
     ADMIN_TOKEN,
-    CLERK_PUBLISHABLE_KEY: publishableKey,
-    CLERK_JWT_KEY: signer.jwtKey,
-    OWNER_CLERK_USER_ID: OWNER,
+    DKZ_AUTH_JWT_KEY: signer.jwtKey,
+    OWNER_USER_ID: OWNER,
     PUBLIC_BASE_URL: baseUrl,
     STORAGE_DIR: path.join(root, 'storage'),
     DATABASE_PATH: path.join(root, 'data', 'clawdrop.sqlite')
@@ -101,14 +99,13 @@ after(async () => {
   if (root) await fs.rm(root, { recursive: true, force: true });
 });
 
-describe('Clerk sign-in mode', () => {
-  test('config and CSP announce Clerk sign-in', async () => {
+describe('Unified SSO sign-in mode', () => {
+  test('config and CSP announce unified SSO sign-in', async () => {
     const response = await fetch(`${baseUrl}/api/config`);
-    assert.equal((await response.json()).signIn, 'clerk');
+    assert.equal((await response.json()).signIn, 'sso');
     const csp = response.headers.get('content-security-policy');
-    assert.match(csp, /script-src 'self' https:\/\/clerk\.dkz12345\.com https:\/\/\*\.protect\.clerk\.com/);
-    assert.match(csp, /connect-src 'self' https:\/\/clerk\.dkz12345\.com https:\/\/\*\.protect\.clerk\.com:\*/);
-    assert.match(csp, /worker-src 'self' blob:/);
+    assert.match(csp, /script-src 'self'/);
+    assert.match(csp, /connect-src 'self' https:\/\/accounts\.dkz12345\.com/);
     assert.match(logs, /ADMIN_TOKEN is ignored/);
   });
 
@@ -125,7 +122,7 @@ describe('Clerk sign-in mode', () => {
       bearer(`${session().slice(0, -4)}AAAA`),
       bearer(session({ azp: 'https://games.dkz12345.com' })),
       bearer(session({ exp: Math.floor(Date.now() / 1000) - 120 })),
-      { Cookie: `__session=${session()}` }
+      { Cookie: `__dkz_session=${session()}` }
     ];
     for (const headers of cases) {
       const response = await fetch(`${baseUrl}/api/files`, { headers });
@@ -133,31 +130,30 @@ describe('Clerk sign-in mode', () => {
     }
   });
 
-  test('someone else gets NOT_OWNER; a stale or single-factor owner session gets REAUTH_REQUIRED', async () => {
-    const stranger = await fetch(`${baseUrl}/api/files`, { headers: bearer(session({ sub: 'user_stranger' })) });
+  test('someone else gets NOT_OWNER; a stale owner session gets REAUTH_REQUIRED', async () => {
+    const stranger = await fetch(`${baseUrl}/api/files`, { headers: bearer(session({ sub: 'usr_stranger' })) });
     assert.equal(stranger.status, 403);
     assert.equal((await stranger.json()).code, 'NOT_OWNER');
-    for (const fva of [[0, -1], [721, 721], [0, 721]]) {
-      const response = await fetch(`${baseUrl}/api/files`, { headers: bearer(session({ fva })) });
-      assert.equal(response.status, 403, String(fva));
+    const now = Math.floor(Date.now() / 1000);
+    for (const authTime of [now - 720 * 60, now - 800 * 60, 0]) {
+      const response = await fetch(`${baseUrl}/api/files`, { headers: bearer(session({ auth_time: authTime })) });
+      assert.equal(response.status, 403, String(authTime));
       assert.equal((await response.json()).code, 'REAUTH_REQUIRED');
     }
-    const missing = await fetch(`${baseUrl}/api/files`, { headers: bearer(session({ fva: null })) });
-    assert.equal((await missing.json()).code, 'REAUTH_REQUIRED');
   });
 
   test('UPLOAD_TOKEN still uploads; the owner downloads by Bearer and by ticket', async () => {
     const uploaded = await uploadWith(UPLOAD_TOKEN);
     assert.equal(uploaded.status, 201);
     const { file } = await uploaded.json();
-    assert.equal((await uploadWith(session())).status, 401, 'Clerk tokens are not upload tokens');
+    assert.equal((await uploadWith(session())).status, 401, 'SSO tokens are not upload tokens');
     assert.equal((await fetch(`${baseUrl}/api/files`, { headers: bearer(UPLOAD_TOKEN) })).status, 401);
 
     const direct = await fetch(`${baseUrl}/api/files/${file.id}/download`, { headers: bearer(session()) });
     assert.equal(direct.status, 200);
-    assert.equal(await direct.text(), 'hello clerk');
+    assert.equal(await direct.text(), 'hello sso');
     const strangerDownload = await fetch(`${baseUrl}/api/files/${file.id}/download`, {
-      headers: bearer(session({ sub: 'user_stranger' }))
+      headers: bearer(session({ sub: 'usr_stranger' }))
     });
     assert.equal(strangerDownload.status, 403);
 
@@ -172,13 +168,13 @@ describe('Clerk sign-in mode', () => {
   });
 });
 
-test('a partial Clerk configuration refuses to start', async () => {
+test('a partial SSO configuration refuses to start', async () => {
   const port = await getFreePort();
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clawdrop-clerk-partial-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'clawdrop-sso-partial-'));
   const partial = startServer({
     PORT: String(port),
     UPLOAD_TOKEN,
-    OWNER_CLERK_USER_ID: OWNER,
+    OWNER_USER_ID: OWNER,
     STORAGE_DIR: path.join(dir, 'storage'),
     DATABASE_PATH: path.join(dir, 'data', 'clawdrop.sqlite')
   });
