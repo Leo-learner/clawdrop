@@ -1,4 +1,4 @@
-import { accountPageUrl, getToken as clerkToken, loadClerk, requireSignIn, signOut } from '/vendor/clerk-boot.js';
+import { bootDkzAuth } from '/vendor/dkz-boot.js';
 
 const TOKEN_KEY = 'clawdrop.ADMIN_TOKEN';
 const NATIVE_DOWNLOAD_THRESHOLD_BYTES = 16 * 1024 * 1024;
@@ -9,9 +9,9 @@ const tokenInput = document.querySelector('#admin-token');
 const loginError = document.querySelector('#login-error');
 const loginTitle = document.querySelector('#login-title');
 const loginCopy = document.querySelector('.login-copy');
-const clerkSignIn = document.querySelector('#clerk-sign-in');
-const clerkAccountLink = document.querySelector('#clerk-account-link');
-const clerkRetry = document.querySelector('#clerk-retry');
+const ssoSignIn = document.querySelector('#clerk-sign-in');
+const ssoAccountLink = document.querySelector('#clerk-account-link');
+const ssoRetry = document.querySelector('#clerk-retry');
 const fileList = document.querySelector('#file-list');
 const fileCount = document.querySelector('#file-count');
 const fileSearch = document.querySelector('#file-search');
@@ -61,17 +61,18 @@ let activeDownloadFileId = null;
 let activeDownloadController = null;
 let downloadRunId = 0;
 let currentDownloadRateLimit = '100';
-// 'clerk' when the server signs the owner in with the shared dkz12345 account,
+// 'sso' when the server signs the owner in with the shared dkz12345 unified account,
 // 'token' for a self-hosted server that still uses ADMIN_TOKEN.
 let signInMode = 'token';
-let clerk = null;
+let authUrl = undefined;
+let authClient = null;
 
 function getToken() {
   return localStorage.getItem(TOKEN_KEY) || '';
 }
 
 async function authorization() {
-  const token = signInMode === 'clerk' ? await clerkToken().catch(() => null) : getToken();
+  const token = signInMode === 'sso' ? await authClient?.getToken().catch(() => null) : getToken();
   return `Bearer ${token || ''}`;
 }
 
@@ -89,44 +90,37 @@ function showLogin(message = '') {
   if (message) tokenInput.focus();
 }
 
-// The Clerk sign-in states. Signed out goes straight to the account portal; the
-// others explain why the owner check failed and offer the way out.
-function showClerkGate(state) {
+// Unified SSO sign-in states.
+function showSsoGate(state) {
   closeOpenDialogs();
   appView.hidden = true;
   loginView.hidden = false;
   loginForm.hidden = true;
-  clerkSignIn.hidden = false;
+  ssoSignIn.hidden = false;
   loginError.hidden = true;
-  const noSecondFactor = clerk?.user?.twoFactorEnabled === false;
   const copy = {
     'signed-out': ['打开私有文件箱', '正在前往 dkz12345 统一账号登录…', ''],
-    reauth: noSecondFactor
-      ? ['先开启两步验证', 'ClawDrop 要求登录时经过两步验证，但这个统一账号还没有设置。请在账号设置的「安全」里添加身份验证器 App（或通行密钥），然后重新登录。', '已开启，重新登录']
-      : ['需要重新验证身份', 'ClawDrop 要求 12 小时内完成登录和两步验证。点下面的按钮会退出统一账号，重新登录后回到这里。', '重新登录'],
+    reauth: ['需要重新验证密码', 'ClawDrop 要求 12 小时内完成密码验证。点击下方按钮重新验证后会回到这里。', '重新验证密码'],
     'not-owner': ['这个账号不能打开文件箱', 'ClawDrop 只给主人使用。如果你是主人，请换成你的账号登录。', '换一个账号'],
     unverified: ['登录状态无法验证', '已登录统一账号，但文件箱暂时无法确认这次登录。请稍后重试。', '重试'],
     offline: ['登录服务暂时连不上', '无法连接 dkz12345 统一账号服务，请检查网络后重试。', '重试']
   }[state];
-  [loginTitle.textContent, loginCopy.textContent, clerkRetry.textContent] = copy;
-  clerkRetry.hidden = !copy[2];
-  clerkRetry.dataset.state = state;
-  clerkAccountLink.hidden = !(state === 'reauth' && noSecondFactor);
-  clerkAccountLink.href = accountPageUrl();
-  if (state === 'signed-out') void requireSignIn(location.href);
+  [loginTitle.textContent, loginCopy.textContent, ssoRetry.textContent] = copy;
+  ssoRetry.hidden = !copy[2];
+  ssoRetry.dataset.state = state;
+  ssoAccountLink.hidden = true;
+  if (state === 'signed-out') authClient?.signIn(location.href);
 }
 
 // The server turned a request away: 401 signed out, 403 failed the owner check.
 function denied(status, code) {
-  if (signInMode !== 'clerk') {
+  if (signInMode !== 'sso') {
     localStorage.removeItem(TOKEN_KEY);
     showLogin('管理 token 错误或已失效');
   } else if (status === 403) {
-    showClerkGate(code === 'NOT_OWNER' ? 'not-owner' : 'reauth');
+    showSsoGate(code === 'NOT_OWNER' ? 'not-owner' : 'reauth');
   } else {
-    // Signed in to Clerk yet rejected: sending the owner back to the portal
-    // would bounce straight back here, so stop and say so instead.
-    showClerkGate(clerk?.user ? 'unverified' : 'signed-out');
+    showSsoGate(authClient?.signedIn ? 'unverified' : 'signed-out');
   }
 }
 
@@ -332,7 +326,10 @@ async function loadConfig() {
     if (!response.ok) throw new Error('Config unavailable');
     const config = await response.json();
     currentDownloadRateLimit = formatRateLimit(config.downloadRateLimitKb);
-    if (config.signIn === 'clerk') signInMode = 'clerk';
+    if (config.signIn === 'sso') {
+      signInMode = 'sso';
+      authUrl = config.authUrl || undefined;
+    }
     rateLimitStatus.textContent = `当前下载限速：${currentDownloadRateLimit} KB/s`;
   } catch {
     currentDownloadRateLimit = '100';
@@ -877,10 +874,10 @@ document.querySelector('#share-result-copy').addEventListener('click', async () 
 
 document.querySelector('#refresh-button').addEventListener('click', loadFiles);
 document.querySelector('#logout-button').addEventListener('click', () => {
-  if (signInMode === 'clerk') {
+  if (signInMode === 'sso') {
     // One sign-out covers every dkz12345 site, so check first.
     if (window.confirm('退出会同时退出所有 dkz12345 网站的统一账号。确定退出吗？')) {
-      void signOut(`${location.origin}/`);
+      void authClient?.signOut(`${location.origin}/`);
     }
     return;
   }
@@ -915,21 +912,22 @@ shareDialog.addEventListener('click', (event) => {
   if (event.target === shareDialog) shareDialog.close();
 });
 
-clerkRetry.addEventListener('click', () => {
-  const state = clerkRetry.dataset.state;
-  if (state === 'reauth' || state === 'not-owner') void signOut(location.href);
+ssoRetry.addEventListener('click', () => {
+  const state = ssoRetry.dataset.state;
+  if (state === 'reauth') authClient?.reauth(location.href);
+  else if (state === 'not-owner') void authClient?.signOut(location.href);
   else location.reload();
 });
 
 await loadConfig();
 
-if (signInMode === 'clerk') {
+if (signInMode === 'sso') {
   try {
-    clerk = await loadClerk();
-    if (clerk.user) loadFiles();
-    else showClerkGate('signed-out');
+    authClient = await bootDkzAuth({ authUrl });
+    if (authClient.signedIn) loadFiles();
+    else showSsoGate('signed-out');
   } catch {
-    showClerkGate('offline');
+    showSsoGate('offline');
   }
 } else if (getToken()) {
   loadFiles();
